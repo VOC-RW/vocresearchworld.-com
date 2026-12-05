@@ -1,0 +1,564 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Apply to become a teacher at VOC Learning Academy.">
+  <title>Teacher Registration | VOC Learning Academy</title>
+  <link rel="stylesheet" href="css/academy.css">
+
+  <style>
+    .registration-hero {
+      background: linear-gradient(120deg, #071b2b, #14527a);
+      color: white;
+      padding: 55px 5%;
+    }
+
+    .registration-hero h1 {
+      font-size: clamp(30px, 5vw, 45px);
+      margin: 12px 0;
+    }
+
+    .registration-hero h1 span { color: #65bce9; }
+
+    .registration-hero p {
+      max-width: 720px;
+      color: #d0e0eb;
+    }
+
+    .registration-container {
+      max-width: 850px;
+      margin: 45px auto;
+      padding: 0 18px;
+    }
+
+    .registration-panel {
+      background: white;
+      border: 1px solid #dce5eb;
+      border-radius: 10px;
+      padding: 30px;
+      box-shadow: 0 12px 35px rgba(7, 27, 43, .07);
+    }
+
+    .registration-panel h2 {
+      color: #071b2b;
+      margin-bottom: 8px;
+    }
+
+    .form-intro, .field-help {
+      color: #687987;
+      font-size: 13px;
+    }
+
+    .form-section {
+      margin-top: 30px;
+      padding-top: 22px;
+      border-top: 1px solid #e4ebf0;
+    }
+
+    .form-section h3 {
+      color: #102d45;
+      font-size: 17px;
+      margin-bottom: 17px;
+    }
+
+    .form-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 18px;
+    }
+
+    .form-field { margin-bottom: 18px; }
+
+    .form-field label,
+    .subject-label {
+      display: block;
+      color: #263746;
+      font-size: 13px;
+      font-weight: 700;
+      margin-bottom: 7px;
+    }
+
+    .form-field input,
+    .form-field textarea {
+      width: 100%;
+      padding: 12px;
+      border: 1px solid #cbd8e1;
+      border-radius: 6px;
+      font: inherit;
+      font-size: 14px;
+      background: white;
+    }
+
+    .form-field textarea {
+      min-height: 125px;
+      resize: vertical;
+    }
+
+    .form-field input:focus,
+    .form-field textarea:focus {
+      outline: 2px solid #b9dff3;
+      border-color: #1676b9;
+    }
+
+    .subject-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+
+    .subject-option {
+      display: flex;
+      gap: 9px;
+      align-items: center;
+      background: #f4f7fa;
+      padding: 11px;
+      border-radius: 6px;
+      font-size: 13px;
+    }
+
+    .subject-option input { accent-color: #1676b9; }
+
+    .submit-button {
+      width: 100%;
+      border: 0;
+      border-radius: 6px;
+      padding: 15px;
+      margin-top: 22px;
+      background: #1676b9;
+      color: white;
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .submit-button:disabled {
+      opacity: .55;
+      cursor: not-allowed;
+    }
+
+    .notice {
+      padding: 15px;
+      border-radius: 7px;
+      margin-bottom: 20px;
+      font-size: 13px;
+      display: none;
+      overflow-wrap: anywhere;
+    }
+
+    .notice.info { display: block; background: #eaf4fb; color: #164b70; }
+    .notice.success { display: block; background: #eaf7f0; color: #17613f; }
+    .notice.error { display: block; background: #fff0ef; color: #9a3029; }
+
+    .account-panel {
+      padding: 22px;
+      background: #f4f7fa;
+      border: 1px solid #dce5eb;
+      border-radius: 8px;
+      margin-bottom: 20px;
+    }
+
+    .account-panel a {
+      color: #1676b9;
+      font-weight: 700;
+      text-decoration: underline;
+    }
+
+    .privacy-note {
+      font-size: 12px;
+      color: #687987;
+      margin-top: 17px;
+    }
+
+    @media (max-width: 600px) {
+      .registration-panel { padding: 21px; }
+      .form-grid, .subject-grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+
+<body>
+
+<header class="header">
+  <a class="brand" href="./">
+    <img src="../logo.svg" alt="VOC Research World">
+    <span>
+      <strong>VOC LEARNING ACADEMY</strong>
+      <small>A VOC Research World initiative</small>
+    </span>
+  </a>
+
+  <nav>
+    <a href="./">Academy Home</a>
+    <a href="ai-teacher.html">AI Teacher</a>
+    <a href="../index.html">Research World</a>
+  </nav>
+</header>
+
+<main>
+  <section class="registration-hero">
+    <p class="eyebrow">JOIN OUR EDUCATIONAL COMMUNITY</p>
+    <h1>Become a <span>VOC Academy Teacher.</span></h1>
+    <p>
+      Share your knowledge, support learners and contribute to
+      accessible, high-quality education. Submit your professional
+      information for review by the Academy administration.
+    </p>
+  </section>
+
+  <section class="registration-container">
+    <div class="registration-panel">
+
+      <h2>Teacher Application Form</h2>
+      <p class="form-intro">
+        Complete the information below. All applications are reviewed
+        before a teacher is approved to join the Academy.
+      </p>
+
+      <div id="notice" class="notice" role="status" aria-live="polite"></div>
+
+      <div id="accountPanel" class="account-panel" hidden>
+        <h3>Account required</h3>
+        <p>
+          Please sign in to your VOC account before submitting a
+          teacher application.
+        </p>
+        <p style="margin-top:12px">
+          <a href="../auth.html">Sign in or create an account</a>
+        </p>
+        <p class="field-help" style="margin-top:10px">
+          After signing in, return to this teacher registration page.
+        </p>
+      </div>
+
+      <div id="applicationStatus" class="account-panel" hidden>
+        <h3>Application status</h3>
+        <p id="statusText"></p>
+      </div>
+
+      <form id="teacherForm" hidden>
+
+        <div class="form-section">
+          <h3>1. Personal and Contact Information</h3>
+
+          <div class="form-grid">
+            <div class="form-field">
+              <label for="fullName">Full name *</label>
+              <input id="fullName" type="text" maxlength="150" required>
+            </div>
+
+            <div class="form-field">
+              <label for="email">Email address *</label>
+              <input id="email" type="email" maxlength="254" required>
+            </div>
+
+            <div class="form-field">
+              <label for="phone">Phone number</label>
+              <input id="phone" type="tel" maxlength="30"
+                placeholder="e.g. +234...">
+            </div>
+
+            <div class="form-field">
+              <label for="affiliation">Institution or organisation</label>
+              <input id="affiliation" type="text" maxlength="200"
+                placeholder="University, school or organisation">
+            </div>
+          </div>
+        </div>
+
+        <div class="form-section">
+          <h3>2. Academic Qualifications</h3>
+
+          <div class="form-field">
+            <label for="qualifications">Qualifications and professional credentials *</label>
+            <textarea id="qualifications" maxlength="3000" required
+              placeholder="List your degrees, certificates, professional qualifications and relevant training."></textarea>
+          </div>
+        </div>
+
+        <div class="form-section">
+          <h3>3. Teaching Subject Areas</h3>
+          <p class="field-help">
+            Select every subject area you are qualified to teach.
+          </p>
+
+          <div class="subject-grid" style="margin-top:15px">
+            <label class="subject-option"><input type="checkbox" name="subjects" value="Biochemistry"> Biochemistry</label>
+            <label class="subject-option"><input type="checkbox" name="subjects" value="Biology"> Biology</label>
+            <label class="subject-option"><input type="checkbox" name="subjects" value="Microbiology"> Microbiology</label>
+            <label class="subject-option"><input type="checkbox" name="subjects" value="Anatomy"> Anatomy</label>
+            <label class="subject-option"><input type="checkbox" name="subjects" value="Chemistry"> Chemistry</label>
+            <label class="subject-option"><input type="checkbox" name="subjects" value="Physics"> Physics</label>
+            <label class="subject-option"><input type="checkbox" name="subjects" value="Mathematics"> Mathematics</label>
+            <label class="subject-option"><input type="checkbox" name="subjects" value="Laboratory Science"> Laboratory Science</label>
+            <label class="subject-option"><input type="checkbox" name="subjects" value="Artificial Intelligence"> Artificial Intelligence</label>
+            <label class="subject-option"><input type="checkbox" name="subjects" value="Data Science"> Data Science</label>
+            <label class="subject-option"><input type="checkbox" name="subjects" value="General Learning"> General Learning</label>
+            <label class="subject-option"><input type="checkbox" name="subjects" value="Other"> Other</label>
+          </div>
+        </div>
+
+        <div class="form-section">
+          <h3>4. Teaching Experience</h3>
+
+          <div class="form-field">
+            <label for="experience">Years of teaching experience</label>
+            <input id="experience" type="number" min="0" max="60"
+              step="1" placeholder="Enter number of years">
+          </div>
+
+          <div class="form-field">
+            <label for="bio">Professional and teaching biography</label>
+            <textarea id="bio" maxlength="4000"
+              placeholder="Tell us about your teaching experience, professional interests, teaching approach and how you can contribute to VOC Learning Academy."></textarea>
+          </div>
+        </div>
+
+        <div class="form-section">
+          <h3>5. Supporting Documents</h3>
+          <p class="field-help">
+            Provide accessible links to your CV and, if available,
+            a sample lecture note, lesson plan or teaching material.
+            You can use a shareable Google Drive link.
+          </p>
+
+          <div class="form-field" style="margin-top:15px">
+            <label for="cvUrl">CV or résumé link</label>
+            <input id="cvUrl" type="url" maxlength="1000"
+              placeholder="https://...">
+          </div>
+
+          <div class="form-field">
+            <label for="sampleUrl">Sample teaching material link</label>
+            <input id="sampleUrl" type="url" maxlength="1000"
+              placeholder="https://...">
+          </div>
+        </div>
+
+        <p class="privacy-note">
+          By submitting, you confirm that the information provided is
+          accurate and may be reviewed by authorised VOC Learning
+          Academy administrators for teacher recruitment and approval.
+        </p>
+
+        <button type="submit" class="submit-button" id="submitButton">
+          Submit Teacher Application
+        </button>
+
+      </form>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="container footer-content">
+    <strong>VOC LEARNING ACADEMY</strong>
+    <span>Learn. Understand. Discover. Excel.</span>
+    <a href="https://voc-research-world.runs-at.dev/">
+      VOC Research World
+    </a>
+  </div>
+  <div class="container copyright">
+    © <span data-current-year>2026</span> VOC Learning Academy
+    · SCIENCE · INNOVATION · GLOBAL IMPACT
+  </div>
+</footer>
+
+<script type="module">
+import { supabase } from "../supabase-config.js";
+
+const form = document.getElementById("teacherForm");
+const notice = document.getElementById("notice");
+const accountPanel = document.getElementById("accountPanel");
+const applicationStatus = document.getElementById("applicationStatus");
+const statusText = document.getElementById("statusText");
+const submitButton = document.getElementById("submitButton");
+
+let currentUser = null;
+
+function showNotice(message, type = "info") {
+  notice.className = "notice " + type;
+  notice.textContent = message;
+}
+
+function hideNotice() {
+  notice.className = "notice";
+  notice.textContent = "";
+}
+
+function formatStatus(status) {
+  const labels = {
+    pending: "Pending review",
+    approved: "Approved",
+    rejected: "Not approved"
+  };
+  return labels[status] || "Status unavailable";
+}
+
+async function loadApplication(user) {
+  const { data, error } = await supabase
+    .from("academy_teacher_applications")
+    .select("status, created_at")
+    .eq("user_id", user.id)
+    .maybeSingle();
+
+  if (error) throw error;
+
+  if (data) {
+    form.hidden = true;
+    applicationStatus.hidden = false;
+    statusText.textContent =
+      "Your application is currently: " +
+      formatStatus(data.status) +
+      ". If you need further information, contact the Academy administration.";
+    return true;
+  }
+
+  return false;
+}
+
+async function initialisePage() {
+  try {
+    const { data, error } = await supabase.auth.getSession();
+    if (error) throw error;
+
+    currentUser = data.session?.user || null;
+
+    if (!currentUser) {
+      accountPanel.hidden = false;
+      form.hidden = true;
+      return;
+    }
+
+    accountPanel.hidden = true;
+
+    document.getElementById("email").value =
+      currentUser.email || "";
+
+    document.getElementById("fullName").value =
+      currentUser.user_metadata?.full_name ||
+      currentUser.user_metadata?.name ||
+      "";
+
+    const alreadyApplied = await loadApplication(currentUser);
+
+    if (!alreadyApplied) {
+      form.hidden = false;
+    }
+
+  } catch (error) {
+    showNotice(
+      "We could not load your account or application status. Please refresh the page or try again. " +
+      error.message,
+      "error"
+    );
+  }
+}
+
+form.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  hideNotice();
+
+  if (!currentUser) {
+    showNotice("Please sign in before submitting your application.", "error");
+    return;
+  }
+
+  const subjects = Array.from(
+    document.querySelectorAll('input[name="subjects"]:checked')
+  ).map(input => input.value);
+
+  if (subjects.length === 0) {
+    showNotice("Please select at least one teaching subject.", "error");
+    return;
+  }
+
+  const experienceValue = document.getElementById("experience").value;
+  const experience = experienceValue === ""
+    ? null
+    : Number(experienceValue);
+
+  if (
+    experience !== null &&
+    (!Number.isInteger(experience) || experience < 0 || experience > 60)
+  ) {
+    showNotice("Enter a valid number of years between 0 and 60.", "error");
+    return;
+  }
+
+  const application = {
+    user_id: currentUser.id,
+    full_name: document.getElementById("fullName").value.trim(),
+    email: currentUser.email,
+    phone: document.getElementById("phone").value.trim() || null,
+    affiliation: document.getElementById("affiliation").value.trim() || null,
+    qualifications: document.getElementById("qualifications").value.trim(),
+    subject_areas: subjects,
+    years_experience: experience,
+    teaching_bio: document.getElementById("bio").value.trim() || null,
+    cv_url: document.getElementById("cvUrl").value.trim() || null,
+    sample_material_url:
+      document.getElementById("sampleUrl").value.trim() || null
+  };
+
+  if (!application.full_name || !application.qualifications) {
+    showNotice("Please complete all required fields.", "error");
+    return;
+  }
+
+  submitButton.disabled = true;
+  submitButton.textContent = "Submitting application...";
+
+  try {
+    // Confirm that the login session is still valid.
+    const { data: sessionData, error: sessionError } =
+      await supabase.auth.getSession();
+
+    if (sessionError) throw sessionError;
+
+    if (!sessionData.session ||
+        sessionData.session.user.id !== currentUser.id) {
+      throw new Error("Your login session has expired. Please sign in again.");
+    }
+
+    const { error } = await supabase
+      .from("academy_teacher_applications")
+      .insert(application);
+
+    if (error) {
+      if (error.code === "23505") {
+        throw new Error("An application already exists for this account.");
+      }
+      throw error;
+    }
+
+    form.hidden = true;
+    applicationStatus.hidden = false;
+    statusText.textContent =
+      "Your application has been submitted successfully and is awaiting administrative review.";
+
+    showNotice(
+      "Application submitted successfully. Thank you for applying to VOC Learning Academy.",
+      "success"
+    );
+
+  } catch (error) {
+    showNotice(
+      "Your application could not be submitted: " + error.message,
+      "error"
+    );
+  } finally {
+    submitButton.disabled = false;
+    submitButton.textContent = "Submit Teacher Application";
+  }
+});
+
+document.querySelector("[data-current-year]").textContent =
+  new Date().getFullYear();
+
+initialisePage();
+</script>
+
+</body>
+</html>
