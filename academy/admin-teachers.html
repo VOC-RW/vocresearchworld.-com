@@ -1,0 +1,632 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="VOC Learning Academy teacher application administration.">
+  <title>Teacher Administration | VOC Learning Academy</title>
+  <link rel="stylesheet" href="css/academy.css">
+
+  <style>
+    .admin-hero {
+      background: linear-gradient(120deg, #071b2b, #14527a);
+      color: white;
+      padding: 42px 5%;
+    }
+    .admin-hero h1 {
+      font-size: clamp(27px, 5vw, 40px);
+      margin: 10px 0;
+    }
+    .admin-hero p { color: #d0e0eb; }
+    .admin-container {
+      max-width: 1100px;
+      margin: 35px auto;
+      padding: 0 18px;
+    }
+    .admin-panel {
+      background: white;
+      border: 1px solid #dce5eb;
+      border-radius: 10px;
+      padding: 22px;
+      margin-bottom: 22px;
+      box-shadow: 0 8px 25px rgba(7,27,43,.05);
+    }
+    .notice {
+      display: none;
+      padding: 14px;
+      border-radius: 7px;
+      margin: 15px 0;
+      overflow-wrap: anywhere;
+    }
+    .notice.info { display:block; background:#eaf4fb; color:#164b70; }
+    .notice.success { display:block; background:#eaf7f0; color:#17613f; }
+    .notice.error { display:block; background:#fff0ef; color:#9a3029; }
+    .summary-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+      margin: 20px 0;
+    }
+    .summary-card {
+      background: #f3f7fa;
+      border: 1px solid #e0e8ee;
+      padding: 16px;
+      border-radius: 8px;
+    }
+    .summary-card strong {
+      display: block;
+      font-size: 25px;
+      color: #14527a;
+    }
+    .summary-card span {
+      font-size: 12px;
+      color: #687987;
+    }
+    .toolbar {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin: 18px 0;
+    }
+    .toolbar button, .action-button {
+      border: 0;
+      border-radius: 6px;
+      padding: 10px 15px;
+      cursor: pointer;
+      font-weight: 700;
+    }
+    .toolbar button {
+      background: #edf2f6;
+      color: #19374d;
+    }
+    .toolbar button.active {
+      background: #14527a;
+      color: white;
+    }
+    .search-input, .notes-input {
+      width: 100%;
+      padding: 12px;
+      border: 1px solid #cbd8e1;
+      border-radius: 6px;
+      font: inherit;
+      box-sizing: border-box;
+    }
+    .application-card {
+      border: 1px solid #dce5eb;
+      border-radius: 9px;
+      padding: 20px;
+      margin: 18px 0;
+      background: white;
+    }
+    .application-card h3 {
+      color: #102d45;
+      margin: 0 0 8px;
+    }
+    .application-card h4 {
+      margin: 20px 0 8px;
+      color: #14527a;
+    }
+    .application-card p {
+      line-height: 1.65;
+      overflow-wrap: anywhere;
+    }
+    .application-meta {
+      color: #687987;
+      font-size: 13px;
+    }
+    .status {
+      display: inline-block;
+      padding: 6px 10px;
+      border-radius: 20px;
+      font-size: 12px;
+      font-weight: 700;
+      background: #fff3d8;
+      color: #815600;
+    }
+    .status.approved {
+      background: #e4f6eb;
+      color: #17613f;
+    }
+    .status.rejected {
+      background: #fde9e7;
+      color: #9a3029;
+    }
+    .document-links a {
+      display: inline-block;
+      margin: 5px 12px 5px 0;
+      color: #1676b9;
+      font-weight: 700;
+      overflow-wrap: anywhere;
+    }
+    .review-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 14px;
+    }
+    .approve-button {
+      background: #176b45;
+      color: white;
+    }
+    .reject-button {
+      background: #a8322b;
+      color: white;
+    }
+    .refresh-button {
+      background: #14527a;
+      color: white;
+    }
+    .empty-state {
+      padding: 25px;
+      text-align: center;
+      color: #687987;
+      background: #f4f7fa;
+      border-radius: 8px;
+    }
+    [hidden] { display: none !important; }
+
+    @media(max-width:600px) {
+      .summary-grid { grid-template-columns: 1fr; }
+      .admin-panel { padding: 16px; }
+      .application-card { padding: 15px; }
+    }
+  </style>
+</head>
+
+<body>
+
+<header class="header">
+  <a class="brand" href="./">
+    <img src="../logo.svg" alt="VOC Research World">
+    <span>
+      <strong>VOC LEARNING ACADEMY</strong>
+      <small>Administrator Portal</small>
+    </span>
+  </a>
+  <nav>
+    <a href="./">Academy Home</a>
+    <a href="teacher-registration.html">Teacher Registration</a>
+    <a href="../index.html">Research World</a>
+  </nav>
+</header>
+
+<section class="admin-hero">
+  <p class="eyebrow">ACADEMY MANAGEMENT</p>
+  <h1>Teacher Application Review</h1>
+  <p>Review applications and manage teacher recruitment for VOC Learning Academy.</p>
+</section>
+
+<main class="admin-container">
+
+  <div id="notice" class="notice" role="status" aria-live="polite"></div>
+
+  <section id="loginPanel" class="admin-panel" hidden>
+    <h2>Administrator sign-in required</h2>
+    <p>Please sign in with your authorised VOC administrator account.</p>
+    <p><a href="../auth.html">Sign in to your VOC account</a></p>
+    <p>After signing in, return to this administrator page.</p>
+  </section>
+
+  <section id="deniedPanel" class="admin-panel" hidden>
+    <h2>Access restricted</h2>
+    <p>Your account does not currently have administrator permission to review teacher applications.</p>
+    <p>Contact the VOC Research World administrator if you believe this is an error.</p>
+  </section>
+
+  <section id="dashboard" hidden>
+
+    <div class="admin-panel">
+      <h2>Application Overview</h2>
+      <p class="application-meta">Teacher recruitment applications recorded in the Academy database.</p>
+
+      <div class="summary-grid">
+        <div class="summary-card">
+          <strong id="totalCount">0</strong>
+          <span>Total applications</span>
+        </div>
+        <div class="summary-card">
+          <strong id="pendingCount">0</strong>
+          <span>Pending review</span>
+        </div>
+        <div class="summary-card">
+          <strong id="approvedCount">0</strong>
+          <span>Approved applications</span>
+        </div>
+      </div>
+
+      <button class="action-button refresh-button" id="refreshButton">
+        Refresh applications
+      </button>
+    </div>
+
+    <div class="admin-panel">
+      <h2>Teacher Applications</h2>
+
+      <input
+        class="search-input"
+        id="searchInput"
+        type="search"
+        placeholder="Search by applicant name, email or subject..."
+        aria-label="Search applications"
+      >
+
+      <div class="toolbar" id="filters">
+        <button class="active" data-filter="all">All</button>
+        <button data-filter="pending">Pending</button>
+        <button data-filter="approved">Approved</button>
+        <button data-filter="rejected">Rejected</button>
+      </div>
+
+      <div id="applicationList">
+        <div class="empty-state">Loading applications...</div>
+      </div>
+    </div>
+
+  </section>
+</main>
+
+<footer>
+  <div class="container footer-content">
+    <strong>VOC LEARNING ACADEMY</strong>
+    <span>Learn. Understand. Discover. Excel.</span>
+    <a href="https://voc-research-world.runs-at.dev/">
+      VOC Research World
+    </a>
+  </div>
+  <div class="container copyright">
+    © <span data-current-year>2026</span> VOC Learning Academy
+  </div>
+</footer>
+
+<script type="module">
+import { supabase } from "../supabase-config.js";
+
+const notice = document.getElementById("notice");
+const loginPanel = document.getElementById("loginPanel");
+const deniedPanel = document.getElementById("deniedPanel");
+const dashboard = document.getElementById("dashboard");
+const applicationList = document.getElementById("applicationList");
+
+let applications = [];
+let activeFilter = "all";
+let currentUser = null;
+
+function showNotice(message, type = "info") {
+  notice.className = "notice " + type;
+  notice.textContent = message;
+}
+
+function makeElement(tag, className, content) {
+  const element = document.createElement(tag);
+  if (className) element.className = className;
+  if (content !== undefined) element.textContent = content;
+  return element;
+}
+
+function addText(parent, tag, label, value) {
+  const element = makeElement(tag);
+  const strong = makeElement("strong", "", label + ": ");
+  element.append(strong, document.createTextNode(value || "Not provided"));
+  parent.appendChild(element);
+}
+
+function addDocumentLink(parent, label, value) {
+  if (!value) return;
+
+  try {
+    const url = new URL(value);
+    if (!["https:", "http:"].includes(url.protocol)) return;
+
+    const link = makeElement("a", "", label);
+    link.href = url.href;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    parent.appendChild(link);
+  } catch {
+    // Ignore invalid document links.
+  }
+}
+
+function updateSummary() {
+  document.getElementById("totalCount").textContent = applications.length;
+  document.getElementById("pendingCount").textContent =
+    applications.filter(item => item.status === "pending").length;
+  document.getElementById("approvedCount").textContent =
+    applications.filter(item => item.status === "approved").length;
+}
+
+function renderApplications() {
+  applicationList.replaceChildren();
+
+  const search = document.getElementById("searchInput")
+    .value.trim().toLowerCase();
+
+  const filtered = applications.filter(item => {
+    const matchesStatus =
+      activeFilter === "all" || item.status === activeFilter;
+
+    const searchable = [
+      item.full_name,
+      item.email,
+      item.affiliation,
+      ...(item.subject_areas || [])
+    ].join(" ").toLowerCase();
+
+    return matchesStatus && searchable.includes(search);
+  });
+
+  if (!filtered.length) {
+    applicationList.appendChild(
+      makeElement("div", "empty-state", "No applications match this selection.")
+    );
+    return;
+  }
+
+  filtered.forEach(item => {
+    const card = makeElement("article", "application-card");
+
+    const heading = makeElement("h3", "", item.full_name);
+    card.appendChild(heading);
+
+    const status = makeElement(
+      "span",
+      "status " + item.status,
+      item.status.charAt(0).toUpperCase() + item.status.slice(1)
+    );
+    card.appendChild(status);
+
+    card.appendChild(
+      makeElement(
+        "p",
+        "application-meta",
+        "Submitted: " + new Date(item.created_at).toLocaleString()
+      )
+    );
+
+    card.appendChild(makeElement("h4", "", "Personal Information"));
+    addText(card, "p", "Email", item.email);
+    addText(card, "p", "Phone", item.phone);
+    addText(card, "p", "Institution / Organisation", item.affiliation);
+
+    card.appendChild(makeElement("h4", "", "Academic Qualifications"));
+    card.appendChild(makeElement("p", "", item.qualifications));
+
+    card.appendChild(makeElement("h4", "", "Teaching Subjects"));
+    card.appendChild(
+      makeElement(
+        "p",
+        "",
+        (item.subject_areas || []).join(", ") || "Not provided"
+      )
+    );
+
+    card.appendChild(makeElement("h4", "", "Teaching Experience"));
+    addText(
+      card,
+      "p",
+      "Years of experience",
+      item.years_experience === null
+        ? "Not provided"
+        : String(item.years_experience)
+    );
+
+    card.appendChild(
+      makeElement("p", "", item.teaching_bio || "No biography provided.")
+    );
+
+    card.appendChild(makeElement("h4", "", "Supporting Documents"));
+
+    const links = makeElement("div", "document-links");
+    addDocumentLink(links, "Open CV / Résumé", item.cv_url);
+    addDocumentLink(
+      links,
+      "Open Sample Teaching Material",
+      item.sample_material_url
+    );
+
+    if (!links.childElementCount) {
+      links.appendChild(makeElement("p", "", "No document links supplied."));
+    }
+
+    card.appendChild(links);
+
+    if (item.admin_notes) {
+      card.appendChild(makeElement("h4", "", "Previous Administrative Notes"));
+      card.appendChild(makeElement("p", "", item.admin_notes));
+    }
+
+    if (item.status === "pending") {
+      card.appendChild(makeElement("h4", "", "Review Decision"));
+
+      const notes = document.createElement("textarea");
+      notes.className = "notes-input";
+      notes.rows = 3;
+      notes.maxLength = 3000;
+      notes.placeholder = "Enter optional administrative review notes...";
+      notes.value = item.admin_notes || "";
+      notes.setAttribute("aria-label", "Administrative review notes");
+
+      card.appendChild(notes);
+
+      const actions = makeElement("div", "review-actions");
+
+      const approve = makeElement("button", "action-button approve-button", "Approve application");
+      const reject = makeElement("button", "action-button reject-button", "Reject application");
+
+      approve.type = "button";
+      reject.type = "button";
+
+      approve.addEventListener("click", () =>
+        reviewApplication(item, "approved", notes.value, approve, reject)
+      );
+
+      reject.addEventListener("click", () =>
+        reviewApplication(item, "rejected", notes.value, approve, reject)
+      );
+
+      actions.append(approve, reject);
+      card.appendChild(actions);
+    }
+
+    applicationList.appendChild(card);
+  });
+}
+
+async function loadApplications() {
+  applicationList.replaceChildren(
+    makeElement("div", "empty-state", "Loading applications...")
+  );
+
+  const { data, error } = await supabase
+    .from("academy_teacher_applications")
+    .select(`
+      id,
+      user_id,
+      full_name,
+      email,
+      phone,
+      affiliation,
+      qualifications,
+      subject_areas,
+      years_experience,
+      teaching_bio,
+      cv_url,
+      sample_material_url,
+      status,
+      admin_notes,
+      created_at
+    `)
+    .order("created_at", { ascending: false });
+
+  if (error) throw error;
+
+  applications = data || [];
+  updateSummary();
+  renderApplications();
+}
+
+async function reviewApplication(item, decision, notes, approveButton, rejectButton) {
+  const action = decision === "approved" ? "approve" : "reject";
+
+  const confirmed = window.confirm(
+    "Are you sure you want to " + action + " this teacher application?"
+  );
+
+  if (!confirmed) return;
+
+  approveButton.disabled = true;
+  rejectButton.disabled = true;
+
+  try {
+    const { data: sessionData, error: sessionError } =
+      await supabase.auth.getSession();
+
+    if (sessionError) throw sessionError;
+
+    if (!sessionData.session ||
+        sessionData.session.user.id !== currentUser.id) {
+      throw new Error("Your administrator session has expired. Please sign in again.");
+    }
+
+    const { error } = await supabase
+      .from("academy_teacher_applications")
+      .update({
+        status: decision,
+        admin_notes: notes.trim() || null,
+        reviewed_by: currentUser.id,
+        reviewed_at: new Date().toISOString()
+      })
+      .eq("id", item.id)
+      .eq("status", "pending");
+
+    if (error) throw error;
+
+    showNotice(
+      "Application decision saved successfully.",
+      "success"
+    );
+
+    await loadApplications();
+
+  } catch (error) {
+    showNotice(
+      "The review decision could not be saved: " + error.message,
+      "error"
+    );
+    approveButton.disabled = false;
+    rejectButton.disabled = false;
+  }
+}
+
+async function initialiseDashboard() {
+  try {
+    const { data, error } = await supabase.auth.getSession();
+    if (error) throw error;
+
+    currentUser = data.session?.user || null;
+
+    if (!currentUser) {
+      loginPanel.hidden = false;
+      return;
+    }
+
+    const { data: isAdmin, error: adminError } =
+      await supabase.rpc("is_admin");
+
+    if (adminError) throw adminError;
+
+    if (isAdmin !== true) {
+      deniedPanel.hidden = false;
+      return;
+    }
+
+    dashboard.hidden = false;
+    await loadApplications();
+
+  } catch (error) {
+    showNotice(
+      "The administrator dashboard could not load: " + error.message,
+      "error"
+    );
+  }
+}
+
+document.getElementById("refreshButton").addEventListener(
+  "click",
+  async () => {
+    try {
+      await loadApplications();
+      showNotice("Applications refreshed.", "success");
+    } catch (error) {
+      showNotice("Refresh failed: " + error.message, "error");
+    }
+  }
+);
+
+document.getElementById("searchInput").addEventListener(
+  "input",
+  renderApplications
+);
+
+document.getElementById("filters").addEventListener("click", event => {
+  const button = event.target.closest("button[data-filter]");
+  if (!button) return;
+
+  activeFilter = button.dataset.filter;
+
+  document.querySelectorAll("#filters button").forEach(item => {
+    item.classList.toggle("active", item === button);
+  });
+
+  renderApplications();
+});
+
+document.querySelector("[data-current-year]").textContent =
+  new Date().getFullYear();
+
+initialiseDashboard();
+</script>
+
+</body>
+</html>
