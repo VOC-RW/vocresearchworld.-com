@@ -1,0 +1,608 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="VOC Learning Academy approved teacher dashboard.">
+  <title>Teacher Dashboard | VOC Learning Academy</title>
+
+  <link rel="stylesheet" href="css/academy.css">
+
+  <style>
+    body {
+      margin: 0;
+      background: #f3f6fa;
+      color: #172b3a;
+      font-family: Arial, sans-serif;
+    }
+
+    .teacher-header {
+      background: #071d35;
+      color: white;
+      padding: 22px 6%;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 15px;
+      flex-wrap: wrap;
+    }
+
+    .teacher-header h1 {
+      font-size: 21px;
+      margin: 0;
+    }
+
+    .teacher-header p {
+      margin: 6px 0 0;
+      color: #c8d8e8;
+      font-size: 13px;
+    }
+
+    .teacher-header button {
+      background: #fff;
+      color: #071d35;
+      border: 0;
+      border-radius: 6px;
+      padding: 10px 16px;
+      cursor: pointer;
+      font-weight: bold;
+    }
+
+    .teacher-container {
+      width: min(900px, 92%);
+      margin: 35px auto;
+    }
+
+    .teacher-card {
+      background: white;
+      padding: 25px;
+      border-radius: 12px;
+      box-shadow: 0 4px 20px rgba(0,0,0,.06);
+      margin-bottom: 22px;
+    }
+
+    .teacher-card h2 {
+      color: #0b3855;
+      margin-top: 0;
+    }
+
+    .teacher-card p {
+      line-height: 1.7;
+    }
+
+    .teacher-status {
+      padding: 13px 15px;
+      border-radius: 7px;
+      background: #eaf3fb;
+      color: #17486b;
+      margin-bottom: 20px;
+      line-height: 1.6;
+    }
+
+    .teacher-form {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 17px;
+    }
+
+    .form-group {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+
+    .form-group.full {
+      grid-column: 1 / -1;
+    }
+
+    .form-group label {
+      font-weight: bold;
+      font-size: 14px;
+    }
+
+    .form-group input,
+    .form-group textarea {
+      width: 100%;
+      box-sizing: border-box;
+      padding: 12px;
+      border: 1px solid #ccd6df;
+      border-radius: 6px;
+      font: inherit;
+      background: #fff;
+    }
+
+    .form-group textarea {
+      min-height: 125px;
+      resize: vertical;
+    }
+
+    .teacher-submit {
+      background: #0b3855;
+      color: white;
+      border: 0;
+      padding: 13px 20px;
+      border-radius: 6px;
+      font-weight: bold;
+      cursor: pointer;
+    }
+
+    .teacher-submit:disabled {
+      opacity: .6;
+      cursor: not-allowed;
+    }
+
+    .teacher-message {
+      margin-top: 15px;
+      padding: 12px;
+      border-radius: 6px;
+      display: none;
+      line-height: 1.5;
+    }
+
+    .teacher-message.error {
+      display: block;
+      background: #fdecec;
+      color: #9b2020;
+    }
+
+    .teacher-message.success {
+      display: block;
+      background: #e8f7ed;
+      color: #176b36;
+    }
+
+    .teacher-checkbox {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      line-height: 1.5;
+    }
+
+    .teacher-checkbox input {
+      width: auto;
+    }
+
+    .teacher-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-top: 20px;
+    }
+
+    .teacher-links a {
+      display: inline-block;
+      padding: 11px 15px;
+      border-radius: 6px;
+      background: #eaf3fb;
+      color: #0b3855;
+      text-decoration: none;
+      font-weight: bold;
+    }
+
+    .teacher-links a:hover {
+      background: #d8eaf8;
+    }
+
+    .hidden {
+      display: none !important;
+    }
+
+    @media (max-width: 650px) {
+      .teacher-form {
+        grid-template-columns: 1fr;
+      }
+
+      .form-group.full {
+        grid-column: auto;
+      }
+
+      .teacher-card {
+        padding: 19px;
+      }
+    }
+  </style>
+</head>
+
+<body>
+
+  <header class="teacher-header">
+    <div>
+      <h1>VOC Learning Academy</h1>
+      <p>Approved Teacher Portal</p>
+    </div>
+
+    <button type="button" id="logoutButton">Sign Out</button>
+  </header>
+
+  <main class="teacher-container">
+
+    <section class="teacher-card" id="loadingSection">
+      <h2>Loading Teacher Portal</h2>
+      <p id="loadingMessage">Checking your account and teacher application...</p>
+    </section>
+
+    <section class="teacher-card hidden" id="accessSection">
+      <h2>Teacher Access</h2>
+      <div class="teacher-status" id="accessMessage"></div>
+      <div class="teacher-links">
+        <a href="../auth.html">Sign In</a>
+        <a href="teacher-registration.html">Teacher Registration</a>
+      </div>
+    </section>
+
+    <section class="hidden" id="dashboardSection">
+
+      <div class="teacher-card">
+        <h2 id="welcomeHeading">Welcome, Teacher</h2>
+
+        <div class="teacher-status" id="profileStatus">
+          Your teacher application has been approved.
+        </div>
+
+        <p>
+          Welcome to your VOC Learning Academy workspace.
+          Complete your professional profile to introduce yourself
+          to students and the wider academic community.
+        </p>
+
+        <div class="teacher-links">
+          <a href="subjects.html">Explore Academy Subjects</a>
+          <a href="index.html">Academy Home</a>
+        </div>
+      </div>
+
+      <div class="teacher-card">
+        <h2>Professional Teacher Profile</h2>
+
+        <p>
+          Provide accurate information about your academic background,
+          teaching experience and areas of specialisation.
+        </p>
+
+        <form id="teacherProfileForm" class="teacher-form">
+
+          <div class="form-group">
+            <label for="displayName">Professional Display Name *</label>
+            <input id="displayName" type="text" required maxlength="120">
+          </div>
+
+          <div class="form-group">
+            <label for="professionalTitle">Professional Title</label>
+            <input id="professionalTitle" type="text"
+              placeholder="e.g. Biochemistry Instructor" maxlength="120">
+          </div>
+
+          <div class="form-group full">
+            <label for="qualifications">Academic Qualifications *</label>
+            <input id="qualifications" type="text" required
+              placeholder="e.g. B.Sc. Biochemistry">
+          </div>
+
+          <div class="form-group full">
+            <label for="subjectAreas">Teaching Subject Areas *</label>
+            <input id="subjectAreas" type="text" required
+              placeholder="e.g. Biochemistry, Biology, Laboratory Science">
+            <small>Separate multiple subjects with commas.</small>
+          </div>
+
+          <div class="form-group">
+            <label for="yearsExperience">Years of Experience</label>
+            <input id="yearsExperience" type="number"
+              min="0" max="60" step="1">
+          </div>
+
+          <div class="form-group">
+            <label for="websiteUrl">Professional Website (optional)</label>
+            <input id="websiteUrl" type="url"
+              placeholder="https://example.com">
+          </div>
+
+          <div class="form-group full">
+            <label for="biography">Professional Biography *</label>
+            <textarea id="biography" required maxlength="3000"
+              placeholder="Introduce yourself, your academic background, teaching interests and professional experience."></textarea>
+          </div>
+
+          <div class="form-group full">
+            <label for="profileImageUrl">Profile Image URL (optional)</label>
+            <input id="profileImageUrl" type="url"
+              placeholder="https://example.com/image.jpg">
+          </div>
+
+          <div class="form-group full">
+            <label class="teacher-checkbox">
+              <input type="checkbox" id="publishProfile">
+              Make my teacher profile publicly visible.
+            </label>
+            <small>
+              If selected, visitors may see your published profile.
+            </small>
+          </div>
+
+          <div class="form-group full">
+            <button class="teacher-submit" type="submit" id="saveProfileButton">
+              Save Teacher Profile
+            </button>
+          </div>
+
+        </form>
+
+        <div id="formMessage" class="teacher-message" role="status"
+          aria-live="polite"></div>
+      </div>
+
+    </section>
+
+  </main>
+
+  <script type="module">
+    import { supabase } from "../supabase-config.js";
+
+    const loadingSection = document.getElementById("loadingSection");
+    const accessSection = document.getElementById("accessSection");
+    const dashboardSection = document.getElementById("dashboardSection");
+
+    const accessMessage = document.getElementById("accessMessage");
+    const loadingMessage = document.getElementById("loadingMessage");
+    const form = document.getElementById("teacherProfileForm");
+    const formMessage = document.getElementById("formMessage");
+    const saveButton = document.getElementById("saveProfileButton");
+
+    let currentUser = null;
+    let approvedApplication = null;
+    let existingProfile = null;
+
+    function showAccessMessage(message) {
+      loadingSection.classList.add("hidden");
+      dashboardSection.classList.add("hidden");
+      accessSection.classList.remove("hidden");
+      accessMessage.textContent = message;
+    }
+
+    function showFormMessage(message, type) {
+      formMessage.textContent = message;
+      formMessage.className = "teacher-message " + type;
+    }
+
+    function setField(id, value) {
+      document.getElementById(id).value = value ?? "";
+    }
+
+    function populateProfile(profile) {
+      setField("displayName", profile.display_name);
+      setField("professionalTitle", profile.professional_title);
+      setField("qualifications", profile.qualifications);
+      setField("subjectAreas",
+        Array.isArray(profile.subject_areas)
+          ? profile.subject_areas.join(", ")
+          : ""
+      );
+      setField("yearsExperience", profile.years_experience);
+      setField("websiteUrl", profile.website_url);
+      setField("biography", profile.biography);
+      setField("profileImageUrl", profile.profile_image_url);
+
+      document.getElementById("publishProfile").checked =
+        profile.is_published === true;
+
+      document.getElementById("profileStatus").textContent =
+        profile.is_published
+          ? "Your teacher profile is currently published."
+          : "Your teacher profile is saved but not publicly published.";
+      
+      saveButton.textContent = "Update Teacher Profile";
+    }
+
+    async function initialiseDashboard() {
+      try {
+        const { data: sessionData, error: sessionError } =
+          await supabase.auth.getSession();
+
+        if (sessionError) throw sessionError;
+
+        const session = sessionData.session;
+
+        if (!session) {
+          showAccessMessage(
+            "You are not signed in. Please sign in using your existing VOC account to access the Teacher Portal."
+          );
+          return;
+        }
+
+        currentUser = session.user;
+
+        const { data: application, error: applicationError } =
+          await supabase
+            .from("academy_teacher_applications")
+            .select("id, full_name, status")
+            .eq("user_id", currentUser.id)
+            .maybeSingle();
+
+        if (applicationError) throw applicationError;
+
+        if (!application) {
+          showAccessMessage(
+            "We could not find a teacher application connected to this account. Please submit your application first."
+          );
+          return;
+        }
+
+        if (application.status !== "approved") {
+          showAccessMessage(
+            application.status === "pending"
+              ? "Your teacher application is still awaiting administrator review. You will gain access after approval."
+              : "Your teacher application has not been approved. Please contact the Academy administration for guidance."
+          );
+          return;
+        }
+
+        approvedApplication = application;
+
+        const { data: profile, error: profileError } =
+          await supabase
+            .from("academy_teacher_profiles")
+            .select("*")
+            .eq("user_id", currentUser.id)
+            .maybeSingle();
+
+        if (profileError) throw profileError;
+
+        existingProfile = profile;
+
+        document.getElementById("welcomeHeading").textContent =
+          "Welcome, " + (application.full_name || "Teacher");
+
+        if (existingProfile) {
+          populateProfile(existingProfile);
+        }
+
+        loadingSection.classList.add("hidden");
+        accessSection.classList.add("hidden");
+        dashboardSection.classList.remove("hidden");
+
+      } catch (error) {
+        console.error("Teacher dashboard error:", error);
+        showAccessMessage(
+          "We could not load your teacher dashboard. Please refresh the page. If the problem continues, contact the Academy administrator."
+        );
+      }
+    }
+
+    form.addEventListener("submit", async function(event) {
+      event.preventDefault();
+
+      if (!currentUser || !approvedApplication) {
+        showFormMessage(
+          "Your approved teacher account could not be verified. Please sign in again.",
+          "error"
+        );
+        return;
+      }
+
+      const experienceValue =
+        document.getElementById("yearsExperience").value;
+
+      const subjectAreas = document.getElementById("subjectAreas")
+        .value.split(",")
+        .map(subject => subject.trim())
+        .filter(Boolean);
+
+      const profileData = {
+        display_name: document.getElementById("displayName").value.trim(),
+        professional_title:
+          document.getElementById("professionalTitle").value.trim() || null,
+        qualifications:
+          document.getElementById("qualifications").value.trim(),
+        subject_areas: subjectAreas,
+        years_experience:
+          experienceValue === "" ? null : Number(experienceValue),
+        website_url:
+          document.getElementById("websiteUrl").value.trim() || null,
+        biography: document.getElementById("biography").value.trim(),
+        profile_image_url:
+          document.getElementById("profileImageUrl").value.trim() || null,
+        is_published:
+          document.getElementById("publishProfile").checked
+      };
+
+      if (!profileData.display_name ||
+          !profileData.qualifications ||
+          !profileData.biography ||
+          subjectAreas.length === 0) {
+        showFormMessage(
+          "Please complete all required fields, including at least one teaching subject.",
+          "error"
+        );
+        return;
+      }
+
+      if (
+        experienceValue !== "" &&
+        (!Number.isInteger(Number(experienceValue)) ||
+          Number(experienceValue) < 0 ||
+          Number(experienceValue) > 60)
+      ) {
+        showFormMessage(
+          "Enter a valid number of experience years between 0 and 60.",
+          "error"
+        );
+        return;
+      }
+
+      saveButton.disabled = true;
+      saveButton.textContent = "Saving...";
+
+      try {
+        let result;
+
+        if (existingProfile) {
+          result = await supabase
+            .from("academy_teacher_profiles")
+            .update({
+              ...profileData,
+              updated_at: new Date().toISOString()
+            })
+            .eq("user_id", currentUser.id)
+            .select()
+            .single();
+
+        } else {
+          result = await supabase
+            .from("academy_teacher_profiles")
+            .insert({
+              ...profileData,
+              application_id: approvedApplication.id,
+              user_id: currentUser.id
+            })
+            .select()
+            .single();
+        }
+
+        if (result.error) throw result.error;
+
+        existingProfile = result.data;
+        populateProfile(existingProfile);
+
+        showFormMessage(
+          "Your teacher profile has been saved successfully.",
+          "success"
+        );
+
+      } catch (error) {
+        console.error("Profile save error:", error);
+
+        showFormMessage(
+          "We could not save your profile. Please check your connection and try again. Details: " +
+          error.message,
+          "error"
+        );
+
+      } finally {
+        saveButton.disabled = false;
+
+        if (!existingProfile) {
+          saveButton.textContent = "Save Teacher Profile";
+        } else {
+          saveButton.textContent = "Update Teacher Profile";
+        }
+      }
+    });
+
+    document.getElementById("logoutButton")
+      .addEventListener("click", async function() {
+        const { error } = await supabase.auth.signOut();
+
+        if (error) {
+          alert("Unable to sign out. Please try again.");
+          return;
+        }
+
+        window.location.href = "../auth.html";
+      });
+
+    initialiseDashboard();
+  </script>
+
+</body>
+</html>
