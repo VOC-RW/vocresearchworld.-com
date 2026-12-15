@@ -1,9 +1,15 @@
+
 <!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Read scientific publications from VOC Research World, covering biochemistry, natural products, laboratory science and scientific innovation.">
+  <meta name="theme-color" content="#071827">
+
   <title>Read Research | VOC Research World</title>
+
+  <link rel="icon" href="logo.svg">
   <link rel="stylesheet" href="style.css">
 
   <style>
@@ -19,11 +25,13 @@
       border-radius: 14px;
       padding: clamp(20px, 5vw, 48px);
       margin: 24px 0;
+      box-shadow: 0 10px 30px rgba(7, 24, 39, .04);
     }
 
     .reader-title {
       line-height: 1.35;
       overflow-wrap: anywhere;
+      color: #071827;
     }
 
     .reader-meta {
@@ -33,11 +41,13 @@
     }
 
     .reader-abstract {
-      padding: 18px;
+      padding: 20px;
       background: #f3f6fa;
+      border: 1px solid #e5edf2;
       border-radius: 10px;
       line-height: 1.8;
       white-space: pre-wrap;
+      overflow-wrap: anywhere;
     }
 
     .reader-content {
@@ -62,47 +72,397 @@
       padding: 14px;
       background: #f3f6fa;
       border-radius: 8px;
+      line-height: 1.7;
+    }
+
+    /* Graphical Abstract */
+
+    .reader-graphical-abstract {
+      margin: 34px 0;
+    }
+
+    .reader-graphical-abstract .figure-label {
+      margin-bottom: 14px;
+      color: #087fb5;
+      font-size: .8rem;
+      font-weight: 850;
+      letter-spacing: .13em;
+      text-transform: uppercase;
+    }
+
+    .reader-graphical-abstract figure {
+      margin: 0;
+    }
+
+    .reader-graphical-abstract svg {
+      display: block;
+      width: 100%;
+      height: auto;
+      border: 1px solid #dce7ed;
+      border-radius: 12px;
+      background: #fff;
+    }
+
+    .reader-graphical-abstract figcaption {
+      margin-top: 13px;
+      color: #607487;
+      font-size: .9rem;
+      line-height: 1.75;
+    }
+
+    .reader-graphical-abstract figcaption strong {
+      color: #183246;
+    }
+
+    @media (max-width: 600px) {
+      .reader-wrap {
+        margin-top: 20px;
+        padding: 0 12px;
+      }
+
+      .reader-paper {
+        padding: 20px 15px;
+      }
+
+      .reader-pdf {
+        height: 60vh;
+        min-height: 400px;
+      }
+
+      .reader-content {
+        font-size: 1rem;
+      }
     }
   </style>
 </head>
 
 <body>
+
   <div id="header"></div>
 
   <main class="reader-wrap">
+
     <p class="eyebrow">VOC RESEARCH WORLD · PUBLICATIONS</p>
 
     <a href="publications.html">← Back to Publications</a>
 
-    <div id="readerStatus" class="reader-message" role="status">
+    <div id="readerStatus"
+         class="reader-message"
+         role="status"
+         aria-live="polite">
       Loading published research...
     </div>
 
     <article id="readerPaper" class="reader-paper" hidden>
+
       <p id="readerCategory" class="eyebrow"></p>
 
       <h1 id="readerTitle" class="reader-title"></h1>
 
       <div id="readerMeta" class="reader-meta"></div>
 
+      <!-- Written Abstract -->
+
       <h2>Abstract</h2>
+
       <div id="readerAbstract" class="reader-abstract"></div>
 
-      <section id="fullTextSection" hidden>
-        <h2>Full Text</h2>
-        <div id="readerContent" class="reader-content"></div>
+      <!-- Papain Graphical Abstract -->
+
+      <section id="graphicalAbstractSection"
+               class="reader-graphical-abstract"
+               aria-labelledby="graphicalAbstractHeading"
+               hidden>
+
+        <p class="figure-label"
+           id="graphicalAbstractHeading">
+          Graphical Abstract
+        </p>
+
+        <figure>
+
+          <svg viewBox="0 0 1000 390"
+               xmlns="http://www.w3.org/2000/svg"
+               role="img"
+               aria-labelledby="papainTitle papainDescription">
+
+            <title id="papainTitle">
+              Papain from unripe pawpaw and its role in protein hydrolysis
+            </title>
+
+            <desc id="papainDescription">
+              A conceptual scientific illustration showing unripe
+              pawpaw, papaya latex, the papain cysteine protease enzyme,
+              and the hydrolysis of proteins into smaller peptides.
+            </desc>
+
+            <defs>
+
+              <linearGradient id="papainNavy" x1="0" x2="1">
+                <stop offset="0%" stop-color="#071827"/>
+                <stop offset="100%" stop-color="#087fb5"/>
+              </linearGradient>
+
+              <linearGradient id="papainGreen" x1="0" x2="1">
+                <stop offset="0%" stop-color="#55b77a"/>
+                <stop offset="100%" stop-color="#a6d987"/>
+              </linearGradient>
+
+            </defs>
+
+            <!-- Background -->
+
+            <rect x="5" y="5"
+                  width="990" height="380"
+                  rx="18" fill="#f7fbfd"/>
+
+            <!-- Heading -->
+
+            <rect x="5" y="5"
+                  width="990" height="55"
+                  rx="18" fill="url(#papainNavy)"/>
+
+            <text x="500" y="40"
+                  text-anchor="middle"
+                  font-size="25"
+                  font-weight="bold"
+                  fill="#ffffff">
+              PAPAIN FROM PAWPAW (Carica papaya)
+            </text>
+
+            <!-- Stage 1: Pawpaw -->
+
+            <g transform="translate(125 175)">
+
+              <path d="M0 5 C-65 -65 -95 25 -45 75
+                       C-15 110 35 95 45 45
+                       C50 15 25 -5 0 5Z"
+                    fill="#82b947"
+                    stroke="#477b32"
+                    stroke-width="3"/>
+
+              <path d="M-4 12 C-30 -25 -48 -5 -28 35
+                       C-15 60 8 58 20 32Z"
+                    fill="#b9d86b"/>
+
+              <path d="M-5 0 Q-35 -40 -58 -35
+                       Q-40 -65 -5 -40
+                       Q10 -65 25 -40
+                       Q5 -20 -5 0Z"
+                    fill="#55b77a"/>
+
+            </g>
+
+            <text x="125" y="290"
+                  text-anchor="middle"
+                  font-size="19"
+                  font-weight="bold"
+                  fill="#183246">
+              Unripe Pawpaw
+            </text>
+
+            <text x="125" y="315"
+                  text-anchor="middle"
+                  font-size="16"
+                  fill="#607487">
+              Carica papaya
+            </text>
+
+            <!-- Arrow 1 -->
+
+            <path d="M220 190 L275 190"
+                  stroke="#55b77a"
+                  stroke-width="7"
+                  stroke-linecap="round"/>
+
+            <path d="M265 178 L280 190 L265 202"
+                  fill="none"
+                  stroke="#55b77a"
+                  stroke-width="7"/>
+
+            <!-- Stage 2: Papaya latex -->
+
+            <g transform="translate(365 165)">
+
+              <path d="M-35 -45 L35 -45 L28 65
+                       Q0 85 -28 65Z"
+                    fill="#ffffff"
+                    stroke="#78909c"
+                    stroke-width="4"/>
+
+              <path d="M-28 15 L28 15 L24 62
+                       Q0 77 -24 62Z"
+                    fill="#f2f0dc"/>
+
+              <path d="M-12 -75 Q-25 -55 -12 -45
+                       Q0 -35 12 -45 Q25 -55 12 -75
+                       Q0 -95 -12 -75Z"
+                    fill="#f4f0dc"
+                    stroke="#c9c5aa"
+                    stroke-width="2"/>
+
+            </g>
+
+            <text x="365" y="290"
+                  text-anchor="middle"
+                  font-size="19"
+                  font-weight="bold"
+                  fill="#183246">
+              Papaya Latex
+            </text>
+
+            <text x="365" y="315"
+                  text-anchor="middle"
+                  font-size="16"
+                  fill="#607487">
+              Source of papain
+            </text>
+
+            <!-- Arrow 2 -->
+
+            <path d="M455 190 L510 190"
+                  stroke="#55b77a"
+                  stroke-width="7"
+                  stroke-linecap="round"/>
+
+            <path d="M500 178 L515 190 L500 202"
+                  fill="none"
+                  stroke="#55b77a"
+                  stroke-width="7"/>
+
+            <!-- Stage 3: Papain enzyme -->
+
+            <g transform="translate(625 180)"
+               fill="none"
+               stroke-width="12"
+               stroke-linecap="round">
+
+              <path d="M-55 -30 C-15 -85 20 -45 0 -10
+                       C-20 25 -65 0 -45 50
+                       C-20 95 35 65 50 20
+                       C70 -35 20 -65 5 -25"
+                    stroke="#087fb5"/>
+
+              <path d="M-25 -55 C10 -75 45 -35 25 -5
+                       C5 25 45 40 35 65"
+                    stroke="#55b77a"/>
+
+              <path d="M-65 20 C-30 -5 -5 15 5 40"
+                    stroke="#60a6d6"/>
+
+            </g>
+
+            <text x="625" y="290"
+                  text-anchor="middle"
+                  font-size="19"
+                  font-weight="bold"
+                  fill="#183246">
+              Papain
+            </text>
+
+            <text x="625" y="315"
+                  text-anchor="middle"
+                  font-size="16"
+                  fill="#607487">
+              Cysteine protease
+            </text>
+
+            <!-- Arrow 3 -->
+
+            <path d="M715 190 L770 190"
+                  stroke="#55b77a"
+                  stroke-width="7"
+                  stroke-linecap="round"/>
+
+            <path d="M760 178 L775 190 L760 202"
+                  fill="none"
+                  stroke="#55b77a"
+                  stroke-width="7"/>
+
+            <!-- Stage 4: Peptides -->
+
+            <g transform="translate(870 175)"
+               fill="none"
+               stroke="#087fb5"
+               stroke-width="8"
+               stroke-linecap="round">
+
+              <path d="M-50 -35 L-20 -5 L10 -35 L40 -5"/>
+
+              <path d="M-45 35 L-15 5 L15 35 L45 5"/>
+
+            </g>
+
+            <text x="870" y="290"
+                  text-anchor="middle"
+                  font-size="19"
+                  font-weight="bold"
+                  fill="#183246">
+              Peptides
+            </text>
+
+            <text x="870" y="315"
+                  text-anchor="middle"
+                  font-size="16"
+                  fill="#607487">
+              Protein hydrolysis
+            </text>
+
+            <!-- Applications -->
+
+            <rect x="80" y="340"
+                  width="840" height="32"
+                  rx="10"
+                  fill="url(#papainGreen)"/>
+
+            <text x="500" y="362"
+                  text-anchor="middle"
+                  font-size="17"
+                  font-weight="bold"
+                  fill="#123b2a">
+              Applications: Food Processing · Research · Biotechnology
+            </text>
+
+          </svg>
+
+          <figcaption>
+            <strong>Figure 1.</strong>
+            Schematic representation of papain obtained from
+            unripe pawpaw latex and its role in the enzymatic
+            hydrolysis of proteins. This is a conceptual
+            scientific illustration, not an experimental image.
+          </figcaption>
+
+        </figure>
+
       </section>
 
+      <!-- Full Text -->
+
+      <section id="fullTextSection" hidden>
+
+        <h2>Full Text</h2>
+
+        <div id="readerContent" class="reader-content"></div>
+
+      </section>
+
+      <!-- PDF Manuscript -->
+
       <section id="pdfSection" hidden>
+
         <h2>Full Manuscript</h2>
+
         <p>
           The manuscript is displayed below. You can also open it
           separately if your browser does not display PDFs.
         </p>
 
         <p>
-          <a id="openPdf" class="btn primary"
-             target="_blank" rel="noopener noreferrer">
+          <a id="openPdf"
+             class="btn primary"
+             target="_blank"
+             rel="noopener noreferrer">
             Open manuscript in a new tab
           </a>
         </p>
@@ -112,12 +472,17 @@
           class="reader-pdf"
           title="Published research manuscript">
         </iframe>
+
       </section>
+
+      <!-- Reader Count -->
 
       <p class="reader-meta">
         Readers: <strong id="readerCount">0</strong>
       </p>
+
     </article>
+
   </main>
 
   <div id="footer"></div>
@@ -125,6 +490,7 @@
   <script src="app.js"></script>
 
   <script type="module">
+
     import { supabase } from "./supabase-config.js";
 
     const $ = id => document.getElementById(id);
@@ -139,6 +505,7 @@
       }[c]));
 
     async function initializeReader() {
+
       const params = new URLSearchParams(location.search);
       const id = params.get("id");
 
@@ -168,40 +535,76 @@
 
       if (error) {
         console.error(error);
+
         $("readerStatus").textContent =
           "The publication could not be loaded. Please try again later.";
+
         return;
       }
 
       if (!publication) {
         $("readerStatus").textContent =
           "This publication could not be found or is not publicly available.";
+
         return;
       }
 
-      $("readerTitle").textContent = publication.title || "Research Article";
+      // Article title
+
+      $("readerTitle").textContent =
+        publication.title || "Research Article";
+
+      // Article category
+
       $("readerCategory").textContent =
         publication.categories?.name || "Research Article";
 
+      // Written abstract
+
       $("readerAbstract").textContent =
         publication.abstract || "No abstract has been provided.";
+
+      // Publication metadata
 
       $("readerMeta").textContent =
         (publication.publication_date || "Publication date unavailable") +
         (publication.doi ? " · DOI: " + publication.doi : "");
 
+      // Browser tab title
+
       document.title =
-        (publication.title || "Read Research") + " | VOC Research World";
+        (publication.title || "Read Research") +
+        " | VOC Research World";
+
+      /*
+       * Automatically display the papain graphical abstract
+       * only for relevant papain and pawpaw publications.
+       */
+
+      const articleTitle = publication.title || "";
+
+      const isPapainArticle =
+        /papain|pawpaw|carica\s+papaya/i.test(articleTitle);
+
+      if (isPapainArticle) {
+        $("graphicalAbstractSection").hidden = false;
+      }
+
+      // Full article text
 
       const content = publication.content?.trim();
 
       if (content) {
+
         /*
          * Display stored article text as text, not executable HTML.
          * Line breaks and paragraphs are preserved.
          */
+
         $("readerContent").textContent = content;
+
         $("readerContent").style.whiteSpace = "pre-wrap";
+
         $("fullTextSection").hidden = false;
       }
 
@@ -209,44 +612,68 @@
        * Count a reader once per browser session for this article.
        * The database function accepts only published publications.
        */
+
       try {
-        let sessionKey = sessionStorage.getItem("voc_reader_session");
+
+        let sessionKey =
+          sessionStorage.getItem("voc_reader_session");
 
         if (!sessionKey) {
+
           sessionKey = crypto.randomUUID();
-          sessionStorage.setItem("voc_reader_session", sessionKey);
+
+          sessionStorage.setItem(
+            "voc_reader_session",
+            sessionKey
+          );
         }
 
         const { error: visitError } = await supabase.rpc(
           "track_site_visit",
           {
             p_session_key: sessionKey,
-            p_page_path: location.pathname + "?publication=" + publication.id,
+            p_page_path:
+              location.pathname + "?publication=" + publication.id,
             p_publication_id: publication.id
           }
         );
 
         if (visitError) {
-          console.error("Reader count update failed:", visitError);
+          console.error(
+            "Reader count update failed:",
+            visitError
+          );
         }
+
       } catch (error) {
-        console.error("Reader tracking failed:", error);
+
+        console.error(
+          "Reader tracking failed:",
+          error
+        );
+
       }
 
       /*
        * Generate a temporary access link for the private manuscript.
        * Never make the manuscripts storage bucket public.
        */
+
       let pdfPath = publication.pdf_url || "";
       let pdfUrl = "";
 
       if (pdfPath) {
+
         try {
+
           if (/^https?:\/\//i.test(pdfPath)) {
+
             const url = new URL(pdfPath);
+
             const marker = "/storage/v1/object/";
 
             if (url.pathname.includes(marker)) {
+
               const remaining =
                 url.pathname.split(marker)[1];
 
@@ -257,48 +684,78 @@
               );
 
               if (pdfPath.startsWith("manuscripts/")) {
-                pdfPath = pdfPath.slice("manuscripts/".length);
+                pdfPath =
+                  pdfPath.slice("manuscripts/".length);
               }
+
             } else {
+
               pdfUrl = pdfPath;
               pdfPath = "";
+
             }
           }
 
           if (pdfPath) {
+
             const { data, error: pdfError } =
               await supabase.storage
                 .from("manuscripts")
                 .createSignedUrl(pdfPath, 3600);
 
             if (pdfError) {
-              console.error("PDF access error:", pdfError);
+
+              console.error(
+                "PDF access error:",
+                pdfError
+              );
+
             } else {
+
               pdfUrl = data?.signedUrl || "";
+
             }
           }
+
         } catch (error) {
-          console.error("Could not prepare manuscript:", error);
+
+          console.error(
+            "Could not prepare manuscript:",
+            error
+          );
+
         }
       }
 
+      // Display PDF if available
+
       if (pdfUrl) {
+
         $("readerPdf").src = pdfUrl;
+
         $("openPdf").href = pdfUrl;
+
         $("pdfSection").hidden = false;
       }
 
+      // Notice if no full text or PDF exists
+
       if (!content && !pdfUrl) {
+
         const notice = document.createElement("p");
+
         notice.className = "reader-message";
+
         notice.textContent =
           "The publication record exists, but its full text or manuscript file is not available yet.";
+
         $("readerPaper").appendChild(notice);
       }
 
       /*
        * Read the current view total after attempting to record this session.
        */
+
       const { data: updated, error: countError } = await supabase
         .from("publications")
         .select("views")
@@ -306,17 +763,28 @@
         .maybeSingle();
 
       $("readerCount").textContent =
-        !countError ? (updated?.views ?? publication.views ?? 0) : (publication.views ?? 0);
+        !countError
+          ? (updated?.views ?? publication.views ?? 0)
+          : (publication.views ?? 0);
+
+      // Display the completed publication page
 
       $("readerPaper").hidden = false;
+
       $("readerStatus").hidden = true;
+
     }
 
     initializeReader().catch(error => {
+
       console.error(error);
+
       $("readerStatus").textContent =
         "An unexpected error occurred while opening this publication.";
+
     });
+
   </script>
+
 </body>
 </html>
