@@ -1,7 +1,6 @@
-
 -- VOC Research World
--- Publication notification event and per-recipient delivery tracking.
--- Includes replay protection and stale-worker attempt ownership.
+-- Publication notification delivery tracking.
+-- Includes fair event rotation for scheduled retries.
 -- REVIEW ONLY: do not execute without explicit approval.
 
 BEGIN;
@@ -25,6 +24,10 @@ CREATE TABLE private.publication_notification_events (
 
   created_at timestamptz NOT NULL
     DEFAULT pg_catalog.clock_timestamp(),
+
+  -- Updated only when a worker successfully claims
+  -- at least one delivery for this event.
+  last_attempted_at timestamptz,
 
   CONSTRAINT publication_notification_event_key_check
     CHECK (event_key ~ '^[0-9a-f]{64}$'),
@@ -86,6 +89,13 @@ ON private.publication_notification_deliveries (
   status,
   lease_until,
   created_at
+);
+
+CREATE INDEX publication_notification_event_rotation_idx
+ON private.publication_notification_events (
+  last_attempted_at ASC NULLS FIRST,
+  created_at ASC,
+  event_key ASC
 );
 
 -- ============================================================
@@ -207,6 +217,7 @@ $function$;
 
 -- ============================================================
 -- 4. ATOMICALLY CLAIM ELIGIBLE DELIVERIES
+--    AND UPDATE EVENT ROTATION TIMESTAMP
 -- ============================================================
 
 CREATE OR REPLACE FUNCTION public.claim_publication_notification_deliveries(
@@ -290,8 +301,19 @@ BEGIN
       AND d.subscriber_id = c.subscriber_id
 
     RETURNING
+      d.event_key,
       d.subscriber_id,
       d.attempts
+  ),
+
+  touched_event AS (
+    UPDATE private.publication_notification_events AS e
+    SET last_attempted_at = pg_catalog.clock_timestamp()
+    WHERE e.event_key IN (
+      SELECT DISTINCT c.event_key
+      FROM claimed AS c
+    )
+    RETURNING e.event_key
   )
 
   SELECT
