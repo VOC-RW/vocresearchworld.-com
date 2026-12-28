@@ -1,6 +1,7 @@
 
 -- VOC Research World
 -- Publication notification event and per-recipient delivery tracking.
+-- Includes replay protection and stale-worker attempt ownership.
 -- REVIEW ONLY: do not execute without explicit approval.
 
 BEGIN;
@@ -47,9 +48,7 @@ CREATE TABLE private.publication_notification_deliveries (
     ON DELETE CASCADE,
 
   status text NOT NULL DEFAULT 'pending'
-    CHECK (
-      status IN ('pending', 'sending', 'sent', 'failed')
-    ),
+    CHECK (status IN ('pending', 'sending', 'sent', 'failed')),
 
   attempts integer NOT NULL DEFAULT 0
     CHECK (attempts >= 0),
@@ -179,7 +178,7 @@ BEGIN
 
   GET DIAGNOSTICS v_inserted = ROW_COUNT;
 
-  -- A replayed event must not create another recipient snapshot.
+  -- A replayed event cannot create a second recipient snapshot.
   IF v_inserted = 0 THEN
     RETURN false;
   END IF;
@@ -273,7 +272,6 @@ BEGIN
     UPDATE private.publication_notification_deliveries AS d
     SET
       status = 'sending',
-
       attempts = d.attempts + 1,
 
       lease_until =
@@ -284,7 +282,6 @@ BEGIN
 
       sent_at = NULL,
       last_error = NULL,
-
       updated_at = pg_catalog.clock_timestamp()
 
     FROM candidates AS c
@@ -313,12 +310,13 @@ END;
 $function$;
 
 -- ============================================================
--- 5. MARK A DELIVERY AS SUCCESSFUL
+-- 5. COMPLETE DELIVERY WITH ATTEMPT OWNERSHIP CHECK
 -- ============================================================
 
 CREATE OR REPLACE FUNCTION public.complete_publication_notification_delivery(
   p_event_key text,
-  p_subscriber_id uuid
+  p_subscriber_id uuid,
+  p_attempt integer
 )
 RETURNS boolean
 LANGUAGE plpgsql
@@ -332,6 +330,8 @@ BEGIN
   IF p_event_key IS NULL
      OR p_event_key !~ '^[0-9a-f]{64}$'
      OR p_subscriber_id IS NULL
+     OR p_attempt IS NULL
+     OR p_attempt < 1
   THEN
     RAISE EXCEPTION 'Invalid notification completion parameters'
       USING ERRCODE = '22023';
@@ -347,7 +347,8 @@ BEGIN
 
   WHERE event_key = p_event_key
     AND subscriber_id = p_subscriber_id
-    AND status = 'sending';
+    AND status = 'sending'
+    AND attempts = p_attempt;
 
   GET DIAGNOSTICS v_updated = ROW_COUNT;
 
@@ -357,12 +358,13 @@ END;
 $function$;
 
 -- ============================================================
--- 6. RECORD FAILED DELIVERY FOR RETRY
+-- 6. RECORD FAILURE WITH ATTEMPT OWNERSHIP CHECK
 -- ============================================================
 
 CREATE OR REPLACE FUNCTION public.fail_publication_notification_delivery(
   p_event_key text,
   p_subscriber_id uuid,
+  p_attempt integer,
   p_error text
 )
 RETURNS boolean
@@ -377,6 +379,8 @@ BEGIN
   IF p_event_key IS NULL
      OR p_event_key !~ '^[0-9a-f]{64}$'
      OR p_subscriber_id IS NULL
+     OR p_attempt IS NULL
+     OR p_attempt < 1
   THEN
     RAISE EXCEPTION 'Invalid notification failure parameters'
       USING ERRCODE = '22023';
@@ -399,7 +403,8 @@ BEGIN
 
   WHERE event_key = p_event_key
     AND subscriber_id = p_subscriber_id
-    AND status = 'sending';
+    AND status = 'sending'
+    AND attempts = p_attempt;
 
   GET DIAGNOSTICS v_updated = ROW_COUNT;
 
@@ -436,7 +441,8 @@ FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION
   public.complete_publication_notification_delivery(
     text,
-    uuid
+    uuid,
+    integer
   )
 FROM PUBLIC, anon, authenticated;
 
@@ -444,6 +450,7 @@ REVOKE ALL ON FUNCTION
   public.fail_publication_notification_delivery(
     text,
     uuid,
+    integer,
     text
   )
 FROM PUBLIC, anon, authenticated;
@@ -472,7 +479,8 @@ TO service_role;
 GRANT EXECUTE ON FUNCTION
   public.complete_publication_notification_delivery(
     text,
-    uuid
+    uuid,
+    integer
   )
 TO service_role;
 
@@ -480,6 +488,7 @@ GRANT EXECUTE ON FUNCTION
   public.fail_publication_notification_delivery(
     text,
     uuid,
+    integer,
     text
   )
 TO service_role;
