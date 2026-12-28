@@ -138,9 +138,13 @@ GRANT EXECUTE ON FUNCTION public.get_site_visit_count()
 TO authenticated, service_role;
 
 
+
 -- ============================================================
 -- 6. HARDEN track_site_visit()
--- Preserve anonymous visitor tracking and publication views.
+-- Preserve all historical records.
+-- Prevent future duplicate session/page/publication visits,
+-- including records where publication_id IS NULL.
+-- Use transaction-level advisory locking for concurrency safety.
 -- ============================================================
 
 CREATE OR REPLACE FUNCTION public.track_site_visit(
@@ -155,21 +159,26 @@ SET search_path = ''
 AS $function$
 DECLARE
   v_inserted integer;
+  v_lock_key bigint;
 BEGIN
+
+  -- Validate session key.
   IF p_session_key IS NULL
-     OR length(p_session_key) < 12
-     OR length(p_session_key) > 120
+     OR pg_catalog.length(p_session_key) < 12
+     OR pg_catalog.length(p_session_key) > 120
   THEN
     RAISE EXCEPTION 'Invalid session key';
   END IF;
 
+  -- Validate page path.
   IF p_page_path IS NULL
-     OR length(p_page_path) = 0
-     OR length(p_page_path) > 300
+     OR pg_catalog.length(p_page_path) = 0
+     OR pg_catalog.length(p_page_path) > 300
   THEN
     RAISE EXCEPTION 'Invalid page path';
   END IF;
 
+  -- Validate publication visibility.
   IF p_publication_id IS NOT NULL
      AND NOT EXISTS (
        SELECT 1
@@ -181,6 +190,34 @@ BEGIN
     RAISE EXCEPTION 'Publication not found or not published';
   END IF;
 
+  -- Generate a consistent lock key for this visit combination.
+  -- JSON array encoding avoids ambiguity between input values.
+  v_lock_key := pg_catalog.hashtextextended(
+    pg_catalog.jsonb_build_array(
+      p_session_key,
+      p_page_path,
+      p_publication_id
+    )::text,
+    0
+  );
+
+  -- Serialize concurrent requests for the same visit combination.
+  PERFORM pg_catalog.pg_advisory_xact_lock(v_lock_key);
+
+  -- Check for an existing record.
+  -- IS NOT DISTINCT FROM correctly matches NULL publication IDs.
+  IF EXISTS (
+    SELECT 1
+    FROM public.site_visits
+    WHERE session_key = p_session_key
+      AND page_path = p_page_path
+      AND publication_id IS NOT DISTINCT FROM p_publication_id
+  )
+  THEN
+    RETURN false;
+  END IF;
+
+  -- Insert only when no matching record exists.
   INSERT INTO public.site_visits (
     session_key,
     page_path,
@@ -196,6 +233,7 @@ BEGIN
 
   GET DIAGNOSTICS v_inserted = ROW_COUNT;
 
+  -- Increment publication views only for a newly inserted visit.
   IF v_inserted = 1
      AND p_publication_id IS NOT NULL
   THEN
@@ -206,6 +244,7 @@ BEGIN
   END IF;
 
   RETURN v_inserted = 1;
+
 END;
 $function$;
 
