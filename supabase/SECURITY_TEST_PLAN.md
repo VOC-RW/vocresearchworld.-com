@@ -347,3 +347,13 @@ Tagline: SCIENCE · INNOVATION · GLOBAL IMPACT
 - [ ] Retry and lease recovery tests passed.
 - [ ] No production migration or deployment performed
       without explicit approval.
+9. Replay a previously valid signed request within its
+   timestamp validity window.
+
+   Expected:
+   - Authentication may succeed.
+   - Already-sent deliveries are not sent again.
+   - Concurrent delivery claims remain protected.
+
+10. Confirm pg_cron is installed in pg_catalog and that
+    the postgres role has the required cron schema access.
