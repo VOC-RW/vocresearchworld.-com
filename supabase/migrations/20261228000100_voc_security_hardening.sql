@@ -546,6 +546,12 @@ SET search_path = '';
 
 ALTER FUNCTION public.academy_reserve_tavus_cvi(uuid, integer)
 SET search_path = '';
+-- Harden the two relocated helper functions.
+ALTER FUNCTION private.is_active_assigned_submission(uuid, uuid)
+SET search_path = '';
+
+ALTER FUNCTION private.is_published_manuscript_object(text)
+SET search_path = '';
 
 
 -- ============================================================
