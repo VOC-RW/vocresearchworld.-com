@@ -1,597 +1,369 @@
-# VOC Research World — Security Hardening Review
+VOC Research World — Security Test Plan
 
-**Branch:** `security/voc-hardening-review`
+Branch: "security/voc-hardening-review"
+Status: Pre-implementation review
+Environment: Supabase staging/test environment before production
+Deployment: Not authorised
 
-**Status:** Review only — implementation not approved for production.
+1. Database access and permissions
 
-**Environment:** Supabase project `wngsqgjkendxqmlgwvjy`
+- [ ] Anonymous users cannot directly read "research_subscribers".
+- [ ] Anonymous users cannot directly modify "research_subscribers".
+- [ ] Anonymous users cannot directly read or modify "site_visits".
+- [ ] Service-role operations continue working.
+- [ ] "academy_video_settings" remains service-role-only.
+- [ ] The private schema is not exposed through the Supabase Data API.
+- [ ] Existing RLS policies continue to enforce their intended restrictions.
 
-**Production deployment:** Not authorised.
+2. Database function security
+
+- [ ] SECURITY DEFINER functions use an empty search path.
+- [ ] Database references are fully schema-qualified.
+- [ ] Trigger-only functions cannot be directly executed by ordinary users.
+- [ ] "is_admin()" continues working for authorised administrators.
+- [ ] "get_site_visit_count()" remains restricted to administrators.
+- [ ] "track_site_visit()" continues recording valid visits.
+- [ ] Unknown or missing profile roles cannot bypass author-edit restrictions.
+- [ ] Submission revision history is preserved.
+- [ ] Publication synchronisation triggers continue working.
+
+3. Webhook authentication
+
+- [ ] No webhook secret is hardcoded in source code.
+- [ ] The database retrieves its secret from Supabase Vault.
+- [ ] The Edge Function retrieves its secret from Edge Function Secrets.
+- [ ] Requests with an incorrect secret are rejected.
+- [ ] Requests with a missing secret are rejected.
+- [ ] Missing database-side secrets do not abort publication transactions.
+- [ ] Valid publication events are processed.
+- [ ] Valid knowledge-article events are processed.
+- [ ] Invalid event payloads are rejected.
+- [ ] Oversized requests are rejected.
+- [ ] Logs do not expose secrets or subscriber email addresses.
+
+4. Newsletter subscription
+
+- [ ] New email addresses can subscribe.
+- [ ] Confirmation emails are delivered through Brevo.
+- [ ] Confirmation tokens are validated.
+- [ ] Confirmed subscribers are not unnecessarily re-registered.
+- [ ] Repeated requests respect the 15-minute resend cooldown.
+- [ ] Concurrent requests cannot claim multiple confirmation sends.
+- [ ] Unsubscribed users can subscribe again.
+- [ ] Old confirmation tokens are invalidated when appropriate.
+- [ ] Brevo failures release the exact confirmation claim.
+- [ ] Welcome emails continue working.
+- [ ] Unsubscribe links continue working.
+- [ ] Honeypot submissions are handled safely.
+- [ ] Request-size and email validation work correctly.
+- [ ] Public responses do not reveal unnecessary subscriber information.
+
+5. Website regression tests
+
+- [ ] Homepage loads correctly.
+- [ ] Newsletter form remains visually consistent.
+- [ ] Publications remain accessible.
+- [ ] Knowledge Hub remains accessible.
+- [ ] Research submission remains functional.
+- [ ] Author and reviewer workflows remain functional.
+- [ ] Admin dashboard remains functional.
+- [ ] Academy sign-in and learning workflows remain functional.
+- [ ] Academy/Tavus reservation and usage accounting remain unchanged.
+- [ ] Existing navigation and branding are preserved.
+
+6. Secret rotation checks
+
+- [ ] Generate a new webhook secret securely.
+- [ ] Configure the new secret in Supabase Vault.
+- [ ] Configure the matching Edge Function Secret.
+- [ ] Test successful webhook authentication.
+- [ ] Verify the old secret no longer works.
+- [ ] Confirm no secret values appear in Git history or logs.
+
+7. Final approval gates
+
+- [ ] Migration reviewed.
+- [ ] Edge Function source reviewed.
+- [ ] Database function dependencies verified.
+- [ ] RLS and Storage policy behaviour verified.
+- [ ] Newsletter regression tests passed.
+- [ ] Academy regression tests passed.
+- [ ] Rollback procedure reviewed.
+- [ ] Final implementation explicitly approved by the project owner.
+
+Important: Passing this checklist in a test environment does not authorise production deployment, merging into "main", or changing live services.
+
+Project: VOC Research World
+Tagline: SCIENCE · INNOVATION · GLOBAL IMPACT
 
 ---
 
-## 1. Project scope
+Site Visit Duplicate Prevention Tests
+
+1. Confirm all historical "site_visits" records remain unchanged.
+
+2. Submit the same "session_key" and "page_path" with "publication_id = NULL" twice.
+   
+   Expected:
+   
+   - First request returns true.
+   - Second request returns false.
+   - Only one new record is created.
+
+3. Submit the same "session_key", "page_path" and "publication_id" twice.
+   
+   Expected:
+   
+   - First request returns true.
+   - Second request returns false.
+
+4. Submit simultaneous requests for the same "session_key", "page_path" and "publication_id = NULL".
+   
+   Expected:
+   
+   - Only one new record is created.
+
+5. Submit requests with different session keys.
+   
+   Expected:
+   
+   - Independent visits are recorded.
+
+6. Confirm publication views increase only for a newly inserted publication visit.
+
+7. Confirm anonymous visitor tracking still works.
+
+8. Confirm unauthorised direct table access remains denied.
+
+Confirmation and Unsubscribe Scanner Protection
+
+1. Open a valid confirmation link using GET.
+   
+   Expected:
+   
+   - A confirmation page is displayed.
+   - Subscriber status remains pending.
+   - Brevo is not called.
+   - No welcome email is sent.
+
+2. Submit the confirmation form using POST.
+   
+   Expected:
+   
+   - Token is validated again.
+   - Brevo contact is registered.
+   - Subscriber status changes to confirmed.
+   - Welcome email is sent only once.
+
+3. Open a valid unsubscribe link using GET.
+   
+   Expected:
+   
+   - An unsubscribe confirmation page is displayed.
+   - Subscriber status remains unchanged.
+
+4. Submit the unsubscribe form using POST.
+   
+   Expected:
+   
+   - Token is validated again.
+   - Subscriber status changes to unsubscribed.
+
+5. Submit an invalid or expired token.
+   
+   Expected:
+   
+   - Request is rejected.
+   - No subscriber record is modified.
+
+6. Open an already-used confirmation link.
+   
+   Expected:
+   
+   - An already-confirmed message is displayed.
+   - No duplicate welcome email is sent.
+
+7. Open an already-used unsubscribe link.
+   
+   Expected:
+   
+   - An already-unsubscribed message is displayed.
+   - No additional update is performed.
+
+Publication Notification Replay and Delivery Tests
+
+1. Submit a valid publication webhook.
+   
+   Expected:
+   
+   - One event record is created.
+   - One delivery record is created per confirmed subscriber.
+   - Unconfirmed subscribers are excluded.
+
+2. Submit the identical webhook again.
+   
+   Expected:
+   
+   - No duplicate event is created.
+   - No duplicate recipient records are created.
+   - Already-sent recipients are not sent another email.
+
+3. Submit two identical webhooks concurrently.
+   
+   Expected:
+   
+   - Only one event is created.
+   - A recipient cannot be claimed by two workers simultaneously.
+
+4. Simulate a failed Brevo delivery.
+   
+   Expected:
+   
+   - The delivery is marked failed.
+   - The attempt count is recorded.
+   - The recipient can be retried.
 
-This security-hardening review covers:
+5. Simulate a worker interruption after claiming a delivery.
+   
+   Expected:
+   
+   - The delivery remains sending until its lease expires.
+   - An expired lease can be reclaimed.
 
-- Supabase database functions and triggers.
-- Row Level Security (RLS) policies and permissions.
-- Webhook authentication and secret management.
-- Publication notification delivery.
-- Scheduled publication notification retries.
-- Newsletter subscription and confirmation.
-- Site visit duplicate prevention.
-- Security testing and rollback procedures.
-- Existing VOC Research World website compatibility.
+6. Complete a successful delivery.
+   
+   Expected:
+   
+   - Its status becomes sent.
+   - Its sent timestamp is recorded.
+   - It cannot be claimed again.
 
-The review must preserve existing data and working functionality.
+7. Confirm that unsubscribed recipients are not claimed.
 
-## 2. Security objectives
+8. Confirm that invalid event keys and invalid RPC parameters are rejected.
 
-The objectives are to:
+9. Confirm that anonymous and authenticated users cannot directly access tracking tables or execute delivery RPCs.
 
-1. Remove hardcoded webhook credentials from application and database source code.
-2. Store webhook credentials securely using Supabase Vault and Edge Function Secrets.
-3. Harden `SECURITY DEFINER` functions using an empty search path and fully qualified database references.
-4. Restrict direct execution of trigger-only functions.
-5. Move sensitive RLS helper functions into a non-exposed `private` schema.
-6. Restrict direct access to sensitive tables, including `research_subscribers` and `site_visits`.
-7. Introduce atomic subscription-confirmation claims and resend cooldowns.
-8. Protect the newsletter endpoint against automated submissions.
-9. Prevent duplicate site visit records without deleting historical records.
-10. Introduce reliable publication notification delivery tracking.
-11. Provide authenticated scheduled retries for failed notification deliveries.
-12. Preserve existing website functionality and user experience.
+10. Confirm that publication and Knowledge Hub notifications both work.
 
-## 3. Webhook authentication and secret management
+11. Confirm that failed deliveries remain available for retry and that maximum-attempt limits are respected.
 
-### 3.1 Database-side secret
+12. Confirm that notification logs do not expose subscriber email addresses or secrets.
 
-Vault secret name:
+Scheduled Publication Notification Retry Security Tests
 
-`voc-publication-webhook-secret`
+A. HMAC authentication
 
-Edge Function environment variable:
+1. Send a POST request without authentication headers.
+   
+   Expected:
+   
+   - HTTP 401.
+   - No delivery is claimed.
+   - No email is sent.
 
-`VOC_PUBLICATION_WEBHOOK_SECRET`
+2. Send a request with an incorrect signature.
+   
+   Expected:
+   
+   - HTTP 401.
+   - No delivery is claimed.
 
-The database trigger must retrieve the secret from:
+3. Send a request with a modified timestamp.
+   
+   Expected:
+   
+   - HTTP 401.
+   - No delivery is claimed.
 
-`vault.decrypted_secrets`
+4. Send a request with an expired timestamp.
+   
+   Expected:
+   
+   - HTTP 401.
+   - No delivery is claimed.
 
-The secret must never be hardcoded into SQL migrations, application code, or GitHub files.
+5. Send a correctly signed request with a valid timestamp.
+   
+   Expected:
+   
+   - Authentication succeeds.
+   - The worker processes eligible retry events.
 
-### 3.2 Webhook authentication
+6. Confirm that the reusable HMAC secret never appears in the scheduled HTTP headers or pg_net request queue.
 
-The `research-publication-notify` Edge Function must:
+7. Confirm that the signature is generated and verified using the same timestamp representation and HMAC-SHA256 algorithm.
 
-- Require the `x-voc-hook-secret` header.
-- Compare the supplied secret using constant-time comparison.
-- Reject invalid authentication.
-- Fail closed when required secrets are missing.
-- Reject unsupported HTTP methods.
-- Enforce request-body size limits.
-- Validate incoming event structures.
-- Process only supported publication transitions.
+8. Confirm that the worker rejects non-POST requests.
 
-Supported source tables:
+9. Replay a previously valid signed request within its timestamp validity window.
+   
+   Expected:
+   
+   - Authentication may succeed.
+   - Already-sent deliveries are not sent again.
+   - Concurrent delivery claims remain protected.
 
-- `publications`
-- `knowledge_articles`
+B. Scheduler security
 
-Only transitions into `published` status should initiate a new publication notification.
+1. Confirm that the dedicated worker secret exists in Vault before scheduling.
 
-### 3.3 Secret configuration
+2. Confirm that a missing or short Vault secret causes the scheduling migration to fail closed.
 
-Before implementation approval:
+3. Confirm that the scheduler uses the stable job name:
+   
+   "voc-publication-notification-retry"
 
-1. Create the webhook secret in Supabase Vault.
-2. Configure the matching Edge Function secret.
-3. Verify that both configurations use the same secret.
-4. Test successful and unsuccessful authentication.
-5. Confirm that no secret values appear in Git history or application logs.
+4. Confirm that the schedule runs every five minutes.
 
-No secret creation or rotation is authorised by this review document.
+5. Confirm that the scheduled command retrieves the secret from Vault at execution time.
 
-## 4. Publication notification delivery architecture
+6. Confirm that no reusable secret or service-role key is embedded in the migration or scheduled HTTP headers.
 
-### 4.1 Event identification
+7. Confirm that pg_net receives only the timestamp, HMAC signature, URL, and ordinary request body.
 
-Publication notification events use a deterministic SHA-256 event key based on:
+8. Review access to pg_net request queues and logs.
 
-- Database schema.
-- Source table.
-- Record ID.
-- Update timestamp.
-- Publication transition.
+9. Confirm pg_cron is installed in "pg_catalog" and that the "postgres" role has the required cron schema access.
 
-This provides stable event identity for identical webhook submissions.
+C. Worker reliability
 
-Identical event submissions must not create duplicate notification events or duplicate recipient delivery records.
+1. Confirm that no more than five deliveries are claimed in one batch.
 
-### 4.2 Recipient snapshots
+2. Confirm that the worker does not begin another event when its remaining runtime budget is insufficient.
 
-The notification system must:
+3. Simulate an email provider failure.
+   
+   Expected:
+   
+   - The delivery is marked failed when possible.
+   - The delivery remains eligible for a later retry.
 
-- Identify confirmed subscribers.
-- Exclude pending subscribers.
-- Exclude unsubscribed subscribers.
-- Create delivery records for the eligible recipient snapshot.
-- Preserve existing delivery records when an identical event is received again.
+4. Simulate a database completion failure after a successful email provider response.
+   
+   Expected:
+   
+   - The delivery remains recoverable after lease expiry.
+   - Duplicate delivery risk is documented.
 
-### 4.3 Delivery tracking
+5. Confirm that expired leases can be reclaimed.
 
-Notification delivery records track:
+6. Confirm that stale worker attempts cannot complete or overwrite a newer attempt.
 
-- Event identity.
-- Subscriber identity.
-- Delivery status.
-- Attempt count.
-- Delivery lease.
-- Last error.
-- Successful delivery timestamp.
-- Record creation and update timestamps.
+7. Confirm that the maximum attempt limit is respected.
 
-Expected delivery states include:
+8. Confirm that both publications and Knowledge Hub events are processed.
 
-- `pending`
-- `sending`
-- `sent`
-- `failed`
+9. Confirm that logs contain no subscriber email addresses, HMAC secrets, signatures, or provider credentials.
 
-The delivery tracking implementation must prevent multiple workers from simultaneously claiming the same active delivery.
+D. Production approval gates
 
-### 4.4 Atomic delivery claims
-
-The database claim operation must:
-
-- Use row-level locking.
-- Use `FOR UPDATE SKIP LOCKED`.
-- Claim only eligible delivery records.
-- Enforce the configured maximum attempt count.
-- Assign a temporary delivery lease.
-- Increment the attempt number.
-- Prevent stale attempts from overwriting newer attempts.
-
-The current notification worker uses a maximum batch size of five recipients and a delivery lease.
-
-### 4.5 Delivery completion
-
-A successful delivery must be completed using both:
-
-- Event key.
-- Subscriber ID.
-- Attempt number.
-
-The database must verify attempt ownership before marking a delivery as sent.
-
-A stale worker must not be able to complete or overwrite a newer delivery attempt.
-
-### 4.6 Failure handling
-
-When email delivery fails:
-
-- Record a generic, sanitised failure message.
-- Preserve the attempt count.
-- Release the delivery for a later retry when appropriate.
-- Avoid storing recipient addresses, provider responses, credentials, or secrets in error messages.
-
-The configured maximum attempt count must be respected.
-
-### 4.7 Delivery reliability limitation
-
-Email delivery and database completion are separate operations.
-
-If Brevo accepts an email but the database completion operation fails, a later retry may send the same email again after the lease expires.
-
-Therefore, this architecture reduces duplicate delivery risk but cannot guarantee exactly-once email delivery across the external provider and database.
-
-This limitation must remain documented.
-
-## 5. Scheduled publication notification retry worker
-
-### 5.1 Purpose
-
-The scheduled retry worker recovers failed, pending, and expired-lease publication notification deliveries.
-
-It supports both:
-
-- Publications.
-- Knowledge Hub articles.
-
-The scheduler is intended to run every five minutes.
-
-### 5.2 Worker authentication
-
-The retry worker uses timestamped HMAC-SHA256 authentication.
-
-The scheduler and Edge Function must agree on:
-
-- HMAC-SHA256.
-- Timestamp representation.
-- Signature construction.
-- Request authentication headers.
-- Timestamp validity window.
-
-The worker must reject:
-
-- Missing authentication.
-- Invalid signatures.
-- Modified timestamps.
-- Expired timestamps.
-- Unsupported request methods.
-- Missing required configuration.
-
-The timestamp validity window is 300 seconds.
-
-### 5.3 Replay limitation
-
-The current HMAC design does not implement a durable nonce-based replay-prevention mechanism.
-
-A previously valid signed request may therefore authenticate again within the timestamp validity window.
-
-The delivery database provides additional protection through:
-
-- Stable event keys.
-- Unique delivery identity.
-- Atomic delivery claims.
-- Delivery leases.
-- Attempt ownership checks.
-- Sent-state protection.
-
-This reduces duplicate processing but does not eliminate the possibility of a replayed request being authenticated within its validity window.
-
-Durable request-level replay prevention remains a potential future improvement.
-
-### 5.4 Dedicated retry-worker secret
-
-Vault secret name:
-
-`voc-publication-retry-worker-secret`
-
-The scheduled worker must retrieve the secret securely from Vault.
-
-The secret must not be:
-
-- Hardcoded in SQL.
-- Committed to GitHub.
-- Exposed in scheduled HTTP headers.
-- Written into ordinary application logs.
-
-The matching Edge Function secret must be configured separately.
-
-### 5.5 Scheduler prerequisites
-
-The scheduler requires:
-
-1. `pg_cron` installed and available.
-2. `pg_net` available.
-3. Supabase Vault available.
-4. The dedicated retry-worker secret present in Vault.
-5. Correct permissions for the scheduling role.
-6. Correct Edge Function URL and authentication configuration.
-
-The scheduler migration must fail closed when the required Vault secret is missing or invalid.
-
-The `pg_cron` installation must precede creation of the scheduled job.
-
-Expected stable job name:
-
-`voc-publication-notification-retry`
-
-Expected schedule:
-
-Every five minutes.
-
-### 5.6 Fair event rotation
-
-A previous retry-ordering design could repeatedly select the oldest eligible event.
-
-A large event could therefore monopolise successive scheduler executions and delay newer events.
-
-The corrected design uses `last_attempted_at` to improve fairness.
-
-Event selection order:
-
-1. Events never attempted first.
-2. Events least recently attempted next.
-3. Creation timestamp as a tie-breaker.
-4. Event key as a stable final tie-breaker.
-
-When a delivery batch is successfully claimed, the corresponding event's `last_attempted_at` is updated.
-
-This allows other eligible events to receive processing opportunities rather than repeatedly selecting one older event.
-
-Fair rotation must be tested under concurrent and high-volume retry conditions.
-
-## 6. Newsletter subscription endpoint
-
-The existing subscription workflow must be preserved:
-
-- Email validation.
-- Confirmation-token generation.
-- Confirmation links.
-- Unsubscribe links.
-- Brevo integration.
-- Existing sender identity.
-- Brevo list ID `3`.
-- Welcome email after successful confirmation.
-
-### 6.1 Confirmation cooldown
-
-The subscription endpoint uses atomic database operations for:
-
-- Claiming a confirmation email.
-- Enforcing the resend cooldown.
-- Releasing a failed confirmation claim.
-
-The intended cooldown is 15 minutes per email address.
-
-The existing RPC names and their parameter contracts must remain consistent between the Edge Function and database migrations:
-
-- `claim_research_subscription_confirmation`
-- `release_research_subscription_confirmation`
-
-Concurrent requests must not independently claim multiple confirmation sends for the same email address.
-
-### 6.2 Public response protection
-
-Public responses should not reveal unnecessary information about whether an email address:
-
-- Already exists.
-- Is pending confirmation.
-- Is confirmed.
-- Has previously unsubscribed.
-
-### 6.3 Honeypot and request validation
-
-The endpoint includes:
-
-- Honeypot protection.
-- Email validation.
-- Request-body size restrictions.
-- Generic public responses.
-- Confirmation-token validation.
-
-### 6.4 Confirmation and unsubscribe scanner protection
-
-GET requests should display a confirmation or unsubscribe page only.
-
-GET requests must not:
-
-- Change subscriber status.
-- Register a Brevo contact.
-- Send a welcome email.
-- Perform an unsubscribe operation.
-
-The actual action must require an explicit POST submission.
-
-Tokens must be validated again when the POST request is processed.
-
-### 6.5 Network timeout and logging protection
-
-Supabase REST and Brevo requests must use bounded network timeouts.
-
-The current subscription implementation uses a 20-second timeout.
-
-Logs must not contain:
-
-- Raw Brevo provider-response bodies.
-- Subscriber email addresses unnecessarily.
-- Confirmation tokens.
-- API keys.
-- Secret values.
-- Sensitive raw network error details.
-
-### 6.6 Outstanding subscription abuse control
-
-The current subscription endpoint has per-email cooldown and honeypot protection.
-
-However, it does not yet provide durable IP-based or gateway-level rate limiting.
-
-A person rotating email addresses may bypass a per-email cooldown.
-
-IP-based throttling must not trust a client-controlled `x-forwarded-for` header.
-
-Before introducing network-level rate limiting, the trusted source-IP mechanism must be verified.
-
-The proposed control requires a reviewed implementation and appropriate database or gateway configuration.
-
-No new paid third-party service is authorised.
-
-This remains an outstanding security control.
-
-## 7. Database security and RLS
-
-Review and harden:
-
-- `handle_new_user()`
-- `prevent_profile_role_escalation()`
-- `academy_mark_tavus_cvi_created()`
-- `academy_release_tavus_cvi_reservation()`
-- `academy_reserve_tavus_cvi()`
-- `is_admin()`
-- `get_site_visit_count()`
-- `track_site_visit()`
-- `guard_author_submission_edits()`
-- `sync_published_submission_to_publication()`
-- `voc_notify_new_publication()`
-
-Requirements:
-
-- Use an empty search path for sensitive SECURITY DEFINER functions.
-- Fully qualify database objects.
-- Restrict execution privileges appropriately.
-- Preserve existing RLS behaviour.
-- Keep sensitive helper functions in the non-exposed `private` schema.
-- Prevent unauthorised direct access to protected tables.
-- Preserve existing submission revision history.
-
-The `private` schema must not be exposed through the Supabase Data API.
-
-### 7.1 Sensitive tables
-
-The review includes:
-
-- `research_subscribers`
-- `site_visits`
-- Publication notification event tracking.
-- Publication notification delivery tracking.
-- `academy_video_settings`.
-
-Anonymous and authenticated users must not gain unauthorised direct access to protected records.
-
-Service-role operations must continue working as intended.
-
-### 7.2 Academy protection
-
-Existing Academy and Tavus reservation, usage-accounting, and release logic must remain intact.
-
-No unrelated changes to Academy functionality are authorised.
-
-## 8. Site visit duplicate prevention
-
-The existing `site_visits` history must be preserved.
-
-The duplicate-prevention correction must address PostgreSQL NULL uniqueness behaviour.
-
-The intended behaviour is:
-
-- Identical session and page combinations with `publication_id = NULL` must not create additional records.
-- Identical session, page, and publication combinations must not create additional records.
-- Concurrent duplicate requests must be handled safely.
-- Different sessions must remain independent.
-- Publication visit counters must increase only for newly inserted publication visits.
-
-Historical site visit records must not be deleted or rewritten as part of this correction.
-
-## 9. Website compatibility
-
-Preserve:
-
-- Existing VOC Research World pages.
-- Existing publication and research workflows.
-- Existing newsletter interface.
-- Existing Academy functionality.
-- Existing branding and navigation.
-- Existing production domain.
-- Existing publication and knowledge article content.
-- Existing subscriber records.
-- Existing site visit history.
-
-Do not introduce unrelated redesigns or paid third-party services.
-
-## 10. Outstanding security risks
-
-The following items remain explicit review concerns:
-
-| Risk | Status |
-|---|---|
-| Durable HMAC nonce/replay prevention | Not implemented |
-| Trusted source-IP rate limiting | Not implemented |
-| Exactly-once external email delivery | Not guaranteed |
-| Retry-worker fairness | Corrected in branch; testing pending |
-| Provider-response logging | Sanitisation correction prepared |
-| Network timeout enforcement | Added to subscription implementation; testing pending |
-
-These risks must not be described as fully resolved until the corresponding implementation and tests have been reviewed.
-
-## 11. Testing requirements
-
-The security test plan is maintained separately in:
-
-`supabase/SECURITY_TEST_PLAN.md`
-
-Required testing includes:
-
-1. Valid and invalid webhook authentication.
-2. Missing-secret behaviour.
-3. Publication and knowledge article notification processing.
-4. Duplicate event prevention.
-5. Concurrent delivery claim protection.
-6. Attempt ownership and stale worker protection.
-7. Delivery lease expiration and recovery.
-8. Maximum attempt enforcement.
-9. Fair event rotation.
-10. HMAC timestamp and replay behaviour.
-11. Vault secret availability.
-12. `pg_cron` scheduling prerequisites.
-13. Subscription confirmation cooldown.
-14. Confirmation and unsubscribe POST behaviour.
-15. Honeypot and request-size protection.
-16. Brevo failure handling.
-17. Provider-response log redaction.
-18. Supabase and Brevo network timeouts.
-19. Site visit duplicate prevention.
-20. RLS and database permission checks.
-21. Academy regression tests.
-22. Website navigation and publication regression tests.
-
-**Testing status:** These tests have not been executed or certified as passing. The test plan remains a checklist for future staging verification.
-
-## 12. Deployment prerequisites
-
-Before any production implementation is considered, verify:
-
-1. The webhook secret exists in Vault.
-2. The matching webhook Edge Function secret is configured.
-3. The retry-worker secret exists in Vault.
-4. The matching retry-worker Edge Function secret is configured.
-5. `pg_cron` is installed before scheduler creation.
-6. `pg_net` is available.
-7. Required database functions and permissions are reviewed.
-8. Scheduler configuration is reviewed.
-9. All migrations are reviewed in dependency order.
-10. Edge Function versions are reviewed.
-11. Staging tests have passed.
-12. Rollback procedures are reviewed.
-13. The project owner has explicitly approved implementation.
-
-Missing prerequisites must cause the relevant operation to fail safely.
-
-## 13. Rollback requirements
-
-Prepare rollback procedures for:
-
-- Database migration changes.
-- Publication notification functions.
-- Retry-worker functions.
-- Scheduler configuration.
-- Webhook secret rotation.
-- Subscription cooldown changes.
-- Newsletter form modifications.
-- Site visit duplicate-prevention changes.
-
-Rollback must not delete existing:
-
-- Subscribers.
-- Publications.
-- Knowledge articles.
-- Manuscripts.
-- Research submissions.
-- Academy records.
-- Historical site visit records.
-
-## 14. Review and deployment restrictions
-
-This branch is for review only.
-
-The following actions are not authorised by this document:
-
-- Executing production database migrations.
-- Deploying Edge Functions.
-- Creating or rotating production secrets.
-- Activating the retry scheduler.
-- Modifying live database records.
-- Merging into `main`.
-- Changing live website services.
-
-GitHub remains the source of truth for the implementation files in this review branch.
-
-All changes must be inspected and verified before any final implementation approval.
-
----
-
-**VOC Research World**
-
-SCIENCE · INNOVATION · GLOBAL IMPACT
+- [ ] HMAC worker source reviewed.
+- [ ] Scheduler migration reviewed.
+- [ ] HMAC interoperability test passed.
+- [ ] Timestamp expiry test passed.
+- [ ] Vault secret availability verified.
+- [ ] pg_cron job configuration reviewed.
+- [ ] pg_net queue permissions reviewed.
+- [ ] Retry and lease recovery tests passed.
+- [ ] No production migration or deployment performed without explicit approval.
