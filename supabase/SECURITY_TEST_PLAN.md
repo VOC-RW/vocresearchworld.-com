@@ -95,3 +95,40 @@ Important: Passing this checklist in a test environment does not authorise produ
 
 Project: VOC Research World
 Tagline: SCIENCE · INNOVATION · GLOBAL IMPACT
+
+## Site Visit Duplicate Prevention Tests
+
+1. Confirm all historical site_visits records remain unchanged.
+
+2. Submit the same session_key and page_path with
+   publication_id = NULL twice.
+
+   Expected:
+   - First request returns true.
+   - Second request returns false.
+   - Only one new record is created.
+
+3. Submit the same session_key, page_path and
+   publication_id twice.
+
+   Expected:
+   - First request returns true.
+   - Second request returns false.
+
+4. Submit simultaneous requests for the same
+   session_key, page_path and publication_id = NULL.
+
+   Expected:
+   - Only one new record is created.
+
+5. Submit requests with different session keys.
+
+   Expected:
+   - Independent visits are recorded.
+
+6. Confirm publication views increase only for a
+   newly inserted publication visit.
+
+7. Confirm anonymous visitor tracking still works.
+
+8. Confirm unauthorised direct table access remains denied.
