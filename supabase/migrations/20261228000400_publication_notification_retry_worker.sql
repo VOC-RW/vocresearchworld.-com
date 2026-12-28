@@ -1,5 +1,6 @@
 -- VOC Research World
 -- Publication notification scheduled retry worker.
+-- Fair event rotation prevents starvation.
 -- REVIEW ONLY: do not execute without explicit approval.
 
 BEGIN;
@@ -78,7 +79,12 @@ BEGIN
 
   )
 
+  -- Fair rotation:
+  -- 1. Events never attempted come first.
+  -- 2. Then events least recently attempted.
+  -- 3. Creation time and event key provide stable tie-breaking.
   ORDER BY
+    e.last_attempted_at ASC NULLS FIRST,
     e.created_at ASC,
     e.event_key ASC
 
