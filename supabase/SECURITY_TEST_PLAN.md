@@ -132,3 +132,51 @@ Tagline: SCIENCE · INNOVATION · GLOBAL IMPACT
 7. Confirm anonymous visitor tracking still works.
 
 8. Confirm unauthorised direct table access remains denied.
+
+   ## Confirmation and Unsubscribe Scanner Protection
+
+1. Open a valid confirmation link using GET.
+
+   Expected:
+   - A confirmation page is displayed.
+   - Subscriber status remains pending.
+   - Brevo is not called.
+   - No welcome email is sent.
+
+2. Submit the confirmation form using POST.
+
+   Expected:
+   - Token is validated again.
+   - Brevo contact is registered.
+   - Subscriber status changes to confirmed.
+   - Welcome email is sent only once.
+
+3. Open a valid unsubscribe link using GET.
+
+   Expected:
+   - An unsubscribe confirmation page is displayed.
+   - Subscriber status remains unchanged.
+
+4. Submit the unsubscribe form using POST.
+
+   Expected:
+   - Token is validated again.
+   - Subscriber status changes to unsubscribed.
+
+5. Submit an invalid or expired token.
+
+   Expected:
+   - Request is rejected.
+   - No subscriber record is modified.
+
+6. Open an already-used confirmation link.
+
+   Expected:
+   - An already-confirmed message is displayed.
+   - No duplicate welcome email is sent.
+
+7. Open an already-used unsubscribe link.
+
+   Expected:
+   - An already-unsubscribed message is displayed.
+   - No additional update is performed.
