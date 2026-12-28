@@ -1,0 +1,5 @@
+[functions.research-publication-notify]
+verify_jwt = false
+
+[functions.research-subscribe]
+verify_jwt = false
