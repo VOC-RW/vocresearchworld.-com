@@ -5,18 +5,25 @@
 
 BEGIN;
 
--- 1. Create private tracking tables.
+-- ============================================================
+-- 1. CREATE PRIVATE TRACKING TABLES
+-- ============================================================
+
 CREATE SCHEMA IF NOT EXISTS private;
 
 CREATE TABLE private.publication_notification_events (
   event_key text PRIMARY KEY,
+
   table_name text NOT NULL
     CHECK (table_name IN ('publications', 'knowledge_articles')),
+
   record_id uuid NOT NULL,
   title text NOT NULL,
   summary text NOT NULL DEFAULT '',
   publication_url text NOT NULL,
-  created_at timestamptz NOT NULL DEFAULT pg_catalog.clock_timestamp(),
+
+  created_at timestamptz NOT NULL
+    DEFAULT pg_catalog.clock_timestamp(),
 
   CONSTRAINT publication_notification_event_key_check
     CHECK (event_key ~ '^[0-9a-f]{64}$'),
@@ -50,8 +57,12 @@ CREATE TABLE private.publication_notification_deliveries (
   lease_until timestamptz,
   sent_at timestamptz,
   last_error text,
-  created_at timestamptz NOT NULL DEFAULT pg_catalog.clock_timestamp(),
-  updated_at timestamptz NOT NULL DEFAULT pg_catalog.clock_timestamp(),
+
+  created_at timestamptz NOT NULL
+    DEFAULT pg_catalog.clock_timestamp(),
+
+  updated_at timestamptz NOT NULL
+    DEFAULT pg_catalog.clock_timestamp(),
 
   PRIMARY KEY (event_key, subscriber_id),
 
@@ -78,7 +89,10 @@ ON private.publication_notification_deliveries (
   created_at
 );
 
--- 2. Restrict direct access to tracking tables.
+-- ============================================================
+-- 2. RESTRICT DIRECT ACCESS TO TRACKING TABLES
+-- ============================================================
+
 ALTER TABLE private.publication_notification_events
   ENABLE ROW LEVEL SECURITY;
 
@@ -90,8 +104,10 @@ REVOKE ALL ON TABLE
   private.publication_notification_deliveries
 FROM PUBLIC, anon, authenticated, service_role;
 
--- 3. Create one event and its original recipient snapshot.
--- Replayed events do not create a second recipient snapshot.
+-- ============================================================
+-- 3. CREATE EVENT AND ORIGINAL RECIPIENT SNAPSHOT
+-- ============================================================
+
 CREATE OR REPLACE FUNCTION public.prepare_publication_notification_event(
   p_event_key text,
   p_table_name text,
@@ -109,11 +125,17 @@ AS $function$
 DECLARE
   v_inserted integer;
 BEGIN
+
   IF p_event_key IS NULL
      OR p_event_key !~ '^[0-9a-f]{64}$'
-     OR p_table_name NOT IN ('publications', 'knowledge_articles')
+     OR p_table_name IS NULL
+     OR p_table_name NOT IN (
+       'publications',
+       'knowledge_articles'
+     )
      OR p_record_id IS NULL
      OR p_title IS NULL
+     OR pg_catalog.btrim(p_title) = ''
      OR pg_catalog.length(p_title) > 300
      OR p_summary IS NULL
      OR pg_catalog.length(p_summary) > 700
@@ -127,8 +149,10 @@ BEGIN
   IF p_publication_url IS DISTINCT FROM
      CASE
        WHEN p_table_name = 'publications'
-       THEN 'https://voc-research-world.runs-at.dev/publications.html'
-       ELSE 'https://voc-research-world.runs-at.dev/knowledge.html'
+       THEN
+         'https://voc-research-world.runs-at.dev/publications.html'
+       ELSE
+         'https://voc-research-world.runs-at.dev/knowledge.html'
      END
   THEN
     RAISE EXCEPTION 'Invalid publication URL'
@@ -155,6 +179,7 @@ BEGIN
 
   GET DIAGNOSTICS v_inserted = ROW_COUNT;
 
+  -- A replayed event must not create another recipient snapshot.
   IF v_inserted = 0 THEN
     RETURN false;
   END IF;
@@ -177,11 +202,14 @@ BEGIN
   ON CONFLICT (event_key, subscriber_id) DO NOTHING;
 
   RETURN true;
+
 END;
 $function$;
 
--- 4. Atomically claim eligible deliveries.
--- Expired sending leases can be reclaimed after a worker interruption.
+-- ============================================================
+-- 4. ATOMICALLY CLAIM ELIGIBLE DELIVERIES
+-- ============================================================
+
 CREATE OR REPLACE FUNCTION public.claim_publication_notification_deliveries(
   p_event_key text,
   p_limit integer DEFAULT 50,
@@ -198,12 +226,16 @@ SECURITY DEFINER
 SET search_path = ''
 AS $function$
 BEGIN
+
   IF p_event_key IS NULL
      OR p_event_key !~ '^[0-9a-f]{64}$'
+     OR p_limit IS NULL
      OR p_limit < 1
      OR p_limit > 200
+     OR p_lease_seconds IS NULL
      OR p_lease_seconds < 30
      OR p_lease_seconds > 1800
+     OR p_max_attempts IS NULL
      OR p_max_attempts < 1
      OR p_max_attempts > 10
   THEN
@@ -212,6 +244,7 @@ BEGIN
   END IF;
 
   RETURN QUERY
+
   WITH candidates AS (
     SELECT
       d.event_key,
@@ -229,38 +262,60 @@ BEGIN
           AND d.lease_until <= pg_catalog.clock_timestamp()
         )
       )
-    ORDER BY d.created_at, d.subscriber_id
-    FOR UPDATE OF d SKIP LOCKED
+    ORDER BY
+      d.created_at,
+      d.subscriber_id
     LIMIT p_limit
+    FOR UPDATE OF d SKIP LOCKED
   ),
+
   claimed AS (
     UPDATE private.publication_notification_deliveries AS d
     SET
       status = 'sending',
+
       attempts = d.attempts + 1,
+
       lease_until =
         pg_catalog.clock_timestamp()
-        + pg_catalog.make_interval(secs => p_lease_seconds),
+        + pg_catalog.make_interval(
+            secs => p_lease_seconds
+          ),
+
       sent_at = NULL,
       last_error = NULL,
+
       updated_at = pg_catalog.clock_timestamp()
+
     FROM candidates AS c
+
     WHERE d.event_key = c.event_key
       AND d.subscriber_id = c.subscriber_id
-    RETURNING d.subscriber_id, d.attempts
+
+    RETURNING
+      d.subscriber_id,
+      d.attempts
   )
+
   SELECT
     c.subscriber_id,
     s.email,
     c.attempts
+
   FROM claimed AS c
+
   JOIN public.research_subscribers AS s
     ON s.id = c.subscriber_id
+
   WHERE s.status = 'confirmed';
+
 END;
 $function$;
 
--- 5. Mark a delivery successful only if it is currently claimed.
+-- ============================================================
+-- 5. MARK A DELIVERY AS SUCCESSFUL
+-- ============================================================
+
 CREATE OR REPLACE FUNCTION public.complete_publication_notification_delivery(
   p_event_key text,
   p_subscriber_id uuid
@@ -273,6 +328,15 @@ AS $function$
 DECLARE
   v_updated integer;
 BEGIN
+
+  IF p_event_key IS NULL
+     OR p_event_key !~ '^[0-9a-f]{64}$'
+     OR p_subscriber_id IS NULL
+  THEN
+    RAISE EXCEPTION 'Invalid notification completion parameters'
+      USING ERRCODE = '22023';
+  END IF;
+
   UPDATE private.publication_notification_deliveries
   SET
     status = 'sent',
@@ -280,6 +344,7 @@ BEGIN
     lease_until = NULL,
     last_error = NULL,
     updated_at = pg_catalog.clock_timestamp()
+
   WHERE event_key = p_event_key
     AND subscriber_id = p_subscriber_id
     AND status = 'sending';
@@ -287,10 +352,14 @@ BEGIN
   GET DIAGNOSTICS v_updated = ROW_COUNT;
 
   RETURN v_updated = 1;
+
 END;
 $function$;
 
--- 6. Record a failed delivery for a later retry.
+-- ============================================================
+-- 6. RECORD FAILED DELIVERY FOR RETRY
+-- ============================================================
+
 CREATE OR REPLACE FUNCTION public.fail_publication_notification_delivery(
   p_event_key text,
   p_subscriber_id uuid,
@@ -304,15 +373,30 @@ AS $function$
 DECLARE
   v_updated integer;
 BEGIN
+
+  IF p_event_key IS NULL
+     OR p_event_key !~ '^[0-9a-f]{64}$'
+     OR p_subscriber_id IS NULL
+  THEN
+    RAISE EXCEPTION 'Invalid notification failure parameters'
+      USING ERRCODE = '22023';
+  END IF;
+
   UPDATE private.publication_notification_deliveries
   SET
     status = 'failed',
     lease_until = NULL,
+
     last_error = pg_catalog.left(
-      pg_catalog.coalesce(p_error, 'Delivery failed'),
+      pg_catalog.coalesce(
+        p_error,
+        'Delivery failed'
+      ),
       500
     ),
+
     updated_at = pg_catalog.clock_timestamp()
+
   WHERE event_key = p_event_key
     AND subscriber_id = p_subscriber_id
     AND status = 'sending';
@@ -320,51 +404,84 @@ BEGIN
   GET DIAGNOSTICS v_updated = ROW_COUNT;
 
   RETURN v_updated = 1;
+
 END;
 $function$;
 
--- 7. Expose RPC execution only to the service role.
+-- ============================================================
+-- 7. EXPOSE RPC EXECUTION ONLY TO SERVICE ROLE
+-- ============================================================
+
 REVOKE ALL ON FUNCTION
   public.prepare_publication_notification_event(
-    text, text, uuid, text, text, text, uuid[]
-  ) OR p_table_name IS NULL
+    text,
+    text,
+    uuid,
+    text,
+    text,
+    text,
+    uuid[]
+  )
 FROM PUBLIC, anon, authenticated;
 
 REVOKE ALL ON FUNCTION
   public.claim_publication_notification_deliveries(
-    text, integer, integer, integer
-  ) IF p_event_key IS NULL
-   OR p_limit IS NULL
-   OR p_lease_seconds IS NULL
-   OR p_max_attempts IS NULL
+    text,
+    integer,
+    integer,
+    integer
+  )
 FROM PUBLIC, anon, authenticated;
 
 REVOKE ALL ON FUNCTION
-  public.complete_publication_notification_delivery(text, uuid)
+  public.complete_publication_notification_delivery(
+    text,
+    uuid
+  )
 FROM PUBLIC, anon, authenticated;
 
 REVOKE ALL ON FUNCTION
-  public.fail_publication_notification_delivery(text, uuid, text)
+  public.fail_publication_notification_delivery(
+    text,
+    uuid,
+    text
+  )
 FROM PUBLIC, anon, authenticated;
 
 GRANT EXECUTE ON FUNCTION
   public.prepare_publication_notification_event(
-    text, text, uuid, text, text, text, uuid[]
+    text,
+    text,
+    uuid,
+    text,
+    text,
+    text,
+    uuid[]
   )
 TO service_role;
 
 GRANT EXECUTE ON FUNCTION
   public.claim_publication_notification_deliveries(
-    text, integer, integer, integer
+    text,
+    integer,
+    integer,
+    integer
   )
 TO service_role;
 
 GRANT EXECUTE ON FUNCTION
-  public.complete_publication_notification_delivery(text, uuid)
+  public.complete_publication_notification_delivery(
+    text,
+    uuid
+  )
 TO service_role;
 
 GRANT EXECUTE ON FUNCTION
-  public.fail_publication_notification_delivery(text, uuid, text)
+  public.fail_publication_notification_delivery(
+    text,
+    uuid,
+    text
+  )
 TO service_role;
 
 COMMIT;
