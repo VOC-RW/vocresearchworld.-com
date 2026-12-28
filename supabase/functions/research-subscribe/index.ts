@@ -1,5 +1,5 @@
-// VOC Research World — Research Subscription Edge Function
-// Review implementation only. Do not deploy until approved.
+
+import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 
 const SUPABASE_URL = (
   Deno.env.get("SUPABASE_URL") || ""
@@ -18,12 +18,12 @@ const SITE_URL = (
   "https://voc-research-world.runs-at.dev"
 ).replace(/\/$/, "");
 
-const FUNCTION_URL =
-  `${SUPABASE_URL}/functions/v1/research-subscribe`;
+const FUNCTION_URL = (
+  Deno.env.get("FUNCTION_URL") ||
+  `${SUPABASE_URL}/functions/v1/research-subscribe`
+).replace(/\/$/, "");
 
-const BREVO_LIST_ID = Number(
-  Deno.env.get("BREVO_LIST_ID") || "3"
-);
+const BREVO_LIST_ID = Number(Deno.env.get("BREVO_LIST_ID") || "3");
 
 const SENDER_EMAIL =
   Deno.env.get("BREVO_SENDER_EMAIL") ||
@@ -55,19 +55,18 @@ type ClaimResult = {
 };
 
 function corsHeaders(origin: string | null): Headers {
-  const allowedOrigin =
-    origin && ALLOWED_ORIGINS.has(origin)
-      ? origin
-      : SITE_URL;
-
-  return new Headers({
-    "Access-Control-Allow-Origin": allowedOrigin,
+  const headers = new Headers({
+    "Access-Control-Allow-Headers": "Content-Type, Authorization, apikey",
     "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-    "Access-Control-Allow-Headers":
-      "authorization, apikey, content-type, x-client-info",
-    "Access-Control-Max-Age": "86400",
     "Vary": "Origin",
+    "Cache-Control": "no-store",
   });
+
+  if (origin && ALLOWED_ORIGINS.has(origin)) {
+    headers.set("Access-Control-Allow-Origin", origin);
+  }
+
+  return headers;
 }
 
 function jsonResponse(
@@ -76,8 +75,8 @@ function jsonResponse(
   origin: string | null = null,
 ): Response {
   const headers = corsHeaders(origin);
-  headers.set("Content-Type", "application/json; charset=utf-8");
-  headers.set("Cache-Control", "no-store");
+  headers.set("Content-Type", "application/json");
+  headers.set("X-Content-Type-Options", "nosniff");
 
   return new Response(JSON.stringify(data), {
     status,
@@ -86,169 +85,160 @@ function jsonResponse(
 }
 
 function htmlResponse(
-  html: string,
+  title: string,
+  message: string,
   status = 200,
 ): Response {
-  return new Response(html, {
-    status,
-    headers: {
-      "Content-Type": "text/html; charset=utf-8",
-      "Cache-Control": "no-store",
-      "X-Content-Type-Options": "nosniff",
-      "Referrer-Policy": "no-referrer",
-    },
-  });
-}
+  const safeTitle = escapeHtml(title);
+  const safeMessage = escapeHtml(message);
 
-function escapeHtml(value: string): string {
-  return value.replace(/[&<>"']/g, (character) => {
-    const replacements: Record<string, string> = {
-      "&": "&amp;",
-      "<": "&lt;",
-      ">": "&gt;",
-      '"': "&quot;",
-      "'": "&#39;",
-    };
-
-    return replacements[character];
-  });
-}
-
-function page(title: string, message: string): string {
-  return `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="robots" content="noindex,nofollow">
-  <title>${escapeHtml(title)} | VOC Research World</title>
-  <style>
-    body {
-      margin: 0;
-      padding: 30px 16px;
-      min-height: 100vh;
-      box-sizing: border-box;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      background: #f3f6fa;
-      color: #17243a;
-      font-family: Arial, sans-serif;
-    }
-    .card {
-      width: 100%;
-      max-width: 520px;
-      box-sizing: border-box;
-      padding: 38px 28px;
-      border-radius: 14px;
-      background: #ffffff;
-      text-align: center;
-      box-shadow: 0 8px 35px rgba(20, 40, 70, .08);
-    }
-    h1 {
-      color: #12345a;
-      font-size: 25px;
-      margin: 0 0 16px;
-    }
-    p {
-      color: #536176;
-      line-height: 1.7;
-      font-size: 16px;
-    }
-    a {
-      display: inline-block;
-      margin-top: 18px;
-      padding: 12px 22px;
-      border-radius: 7px;
-      background: #145da0;
-      color: white;
-      text-decoration: none;
-    }
-  </style>
-</head>
-<body>
-  <main class="card">
-    <h1>${escapeHtml(title)}</h1>
-    <p>${escapeHtml(message)}</p>
-    <a href="${SITE_URL}/">Return to VOC Research World</a>
-  </main>
-</body>
-</html>`;
-}
-
-function requireConfiguration(): void {
-  if (!SUPABASE_URL || !SERVICE_KEY || !BREVO_API_KEY) {
-    throw new Error("Required server configuration is missing.");
-  }
-
-  if (!Number.isInteger(BREVO_LIST_ID) || BREVO_LIST_ID <= 0) {
-    throw new Error("Invalid Brevo list configuration.");
-  }
-}
-
-async function db(
-  path: string,
-  options: RequestInit = {},
-): Promise<any> {
-  const response = await fetch(
-    `${SUPABASE_URL}/rest/v1/${path}`,
+  return new Response(
+    `<!doctype html>
+    <html lang="en">
+    <head>
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      <meta name="robots" content="noindex,nofollow">
+      <title>${safeTitle} | VOC Research World</title>
+      <style>
+        body {
+          margin: 0;
+          padding: 24px;
+          background: #f3f7fa;
+          font-family: Arial, sans-serif;
+          color: #142c3d;
+        }
+        main {
+          max-width: 600px;
+          margin: 70px auto;
+          background: white;
+          padding: 35px;
+          border-radius: 12px;
+          box-shadow: 0 8px 35px rgba(0,0,0,.07);
+        }
+        h1 { color: #061827; }
+        a { color: #087fb5; }
+      </style>
+    </head>
+    <body>
+      <main>
+        <h1>${safeTitle}</h1>
+        <p>${safeMessage}</p>
+        <p><a href="${SITE_URL}">Return to VOC Research World</a></p>
+      </main>
+    </body>
+    </html>`,
     {
-      ...options,
+      status,
       headers: {
-        "apikey": SERVICE_KEY,
-        "Authorization": `Bearer ${SERVICE_KEY}`,
-        "Content-Type": "application/json",
-        ...(options.headers || {}),
+        "Content-Type": "text/html; charset=utf-8",
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "DENY",
+        "Referrer-Policy": "no-referrer",
       },
     },
   );
+}
 
-  const responseText = await response.text();
+function escapeHtml(value: string): string {
+  return value.replace(/[&<>"']/g, (character) => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;",
+  })[character]!);
+}
 
-  if (!response.ok) {
-    console.error(
-      "Database request failed:",
-      response.status,
-    );
-    throw new Error("Database operation failed.");
+async function readBoundedBody(
+  request: Request,
+  maximumBytes: number,
+): Promise<string> {
+  const reader = request.body?.getReader();
+
+  if (!reader) {
+    throw new Error("Request body is missing.");
   }
 
-  if (!responseText) return null;
+  const chunks: Uint8Array[] = [];
+  let totalBytes = 0;
 
-  return JSON.parse(responseText);
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+
+      if (done) break;
+      if (!value) continue;
+
+      totalBytes += value.byteLength;
+
+      if (totalBytes > maximumBytes) {
+        await reader.cancel("Request body exceeds the allowed size.");
+        throw new Error("PAYLOAD_TOO_LARGE");
+      }
+
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+
+  const body = new Uint8Array(totalBytes);
+  let offset = 0;
+
+  for (const chunk of chunks) {
+    body.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+
+  return new TextDecoder("utf-8", { fatal: true }).decode(body);
+}
+
+function requireConfiguration(): void {
+  if (
+    !SUPABASE_URL ||
+    !SERVICE_KEY ||
+    !BREVO_API_KEY ||
+    !FUNCTION_URL ||
+    !Number.isInteger(BREVO_LIST_ID) ||
+    BREVO_LIST_ID <= 0
+  ) {
+    throw new Error("Required subscription service configuration is missing.");
+  }
+}
+
+async function rest(
+  path: string,
+  options: RequestInit = {},
+): Promise<Response> {
+  const response = await fetch(`${SUPABASE_URL}/rest/v1/${path}`, {
+    ...options,
+    headers: {
+      apikey: SERVICE_KEY,
+      Authorization: `Bearer ${SERVICE_KEY}`,
+      "Content-Type": "application/json",
+      ...(options.headers || {}),
+    },
+  });
+
+  return response;
 }
 
 async function brevo(
   path: string,
   method: string,
-  body: unknown,
-): Promise<any> {
-  const response = await fetch(
-    `https://api.brevo.com/v3/${path}`,
-    {
-      method,
-      headers: {
-        "api-key": BREVO_API_KEY,
-        "Content-Type": "application/json",
-        "Accept": "application/json",
-      },
-      body: JSON.stringify(body),
+  body?: unknown,
+): Promise<Response> {
+  return await fetch(`https://api.brevo.com/v3/${path}`, {
+    method,
+    headers: {
+      "api-key": BREVO_API_KEY,
+      accept: "application/json",
+      "content-type": "application/json",
     },
-  );
-
-  const responseText = await response.text();
-
-  if (!response.ok) {
-    console.error(
-      "Brevo request failed:",
-      response.status,
-    );
-    throw new Error("Email provider request failed.");
-  }
-
-  if (!responseText) return null;
-
-  return JSON.parse(responseText);
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
 }
 
 async function sendConfirmationEmail(
@@ -261,7 +251,7 @@ async function sendConfirmationEmail(
   const safeEmail = escapeHtml(email);
   const safeUrl = escapeHtml(confirmationUrl);
 
-  await brevo("smtp/email", "POST", {
+  const result = await brevo("smtp/email", "POST", {
     sender: {
       name: SENDER_NAME,
       email: SENDER_EMAIL,
@@ -269,26 +259,34 @@ async function sendConfirmationEmail(
     to: [{ email }],
     subject: "Confirm your VOC Research World subscription",
     htmlContent: `
-      <div style="font-family:Arial,sans-serif;max-width:600px;margin:auto;color:#26364b;line-height:1.7">
-        <h2 style="color:#12345a">VOC Research World</h2>
-        <p>Thank you for subscribing to research updates from VOC Research World.</p>
-        <p>Please confirm your email address to receive publication and research updates.</p>
-        <p style="margin:28px 0">
-          <a href="${safeUrl}"
-             style="background:#145da0;color:#fff;padding:13px 22px;text-decoration:none;border-radius:6px">
-            Confirm Subscription
-          </a>
-        </p>
-        <p>If you did not request this subscription, you can ignore this email.</p>
-        <p style="font-size:13px;color:#718096">Email address: ${safeEmail}</p>
-        <p>VOC Research World<br>Science · Innovation · Global Impact</p>
+      <div style="font-family:Arial,sans-serif;line-height:1.7;color:#142c3d;max-width:620px;margin:auto">
+        <div style="background:#061827;padding:24px;color:white">
+          <h2>VOC RESEARCH WORLD</h2>
+          <p>Science · Innovation · Global Impact</p>
+        </div>
+        <div style="padding:25px;border:1px solid #dce7ed">
+          <h2>Confirm your subscription</h2>
+          <p>Please confirm your email address to receive publication and research updates.</p>
+          <p>
+            <a href="${safeUrl}"
+              style="display:inline-block;background:#087fb5;color:white;text-decoration:none;padding:13px 20px;border-radius:6px">
+              Confirm Subscription
+            </a>
+          </p>
+          <p>If you did not request this subscription, you can ignore this email.</p>
+          <p style="font-size:13px;color:#718096">Email address: ${safeEmail}</p>
+        </div>
       </div>
     `,
   });
+
+  if (!result.ok) {
+    throw new Error(`Confirmation email provider failed (${result.status}).`);
+  }
 }
 
 async function sendWelcomeEmail(email: string): Promise<void> {
-  await brevo("smtp/email", "POST", {
+  const result = await brevo("smtp/email", "POST", {
     sender: {
       name: SENDER_NAME,
       email: SENDER_EMAIL,
@@ -296,34 +294,44 @@ async function sendWelcomeEmail(email: string): Promise<void> {
     to: [{ email }],
     subject: "Welcome to VOC Research World",
     htmlContent: `
-      <div style="font-family:Arial,sans-serif;max-width:600px;margin:auto;color:#26364b;line-height:1.7">
-        <h2 style="color:#12345a">Welcome to VOC Research World</h2>
-        <p>Your email subscription has been confirmed successfully.</p>
-        <p>You can now receive updates about our research, publications, scientific projects and knowledge resources.</p>
-        <p><a href="${SITE_URL}/publications.html">Explore our publications</a></p>
-        <p>VOC Research World<br>Science · Innovation · Global Impact</p>
+      <div style="font-family:Arial,sans-serif;line-height:1.7;color:#142c3d;max-width:620px;margin:auto">
+        <div style="background:#061827;padding:24px;color:white">
+          <h2>VOC RESEARCH WORLD</h2>
+          <p>Science · Innovation · Global Impact</p>
+        </div>
+        <div style="padding:25px;border:1px solid #dce7ed">
+          <h2>Subscription confirmed</h2>
+          <p>Your email subscription has been confirmed successfully.</p>
+          <p>Thank you for joining our research community.</p>
+          <p><a href="${SITE_URL}">Visit VOC Research World</a></p>
+        </div>
       </div>
     `,
   });
+
+  if (!result.ok) {
+    throw new Error(`Welcome email provider failed (${result.status}).`);
+  }
 }
 
-async function claimConfirmation(
-  email: string,
-): Promise<ClaimResult> {
-  const result = await db(
+async function claimConfirmation(email: string): Promise<ClaimResult> {
+  const response = await rest(
     "rpc/claim_research_subscription_confirmation",
     {
       method: "POST",
-      body: JSON.stringify({
-        p_email: email,
-      }),
+      body: JSON.stringify({ p_email: email }),
     },
   );
 
-  const claim = Array.isArray(result) ? result[0] : result;
+  if (!response.ok) {
+    throw new Error(`Subscription claim failed (${response.status}).`);
+  }
+
+  const data: unknown = await response.json();
+  const claim = Array.isArray(data) ? data[0] : data;
 
   if (!claim || typeof claim !== "object") {
-    throw new Error("Invalid subscription claim response.");
+    throw new Error("Subscription claim returned an invalid response.");
   }
 
   return claim as ClaimResult;
@@ -334,7 +342,7 @@ async function releaseConfirmation(
   token: string,
   claimedAt: string,
 ): Promise<void> {
-  await db(
+  const response = await rest(
     "rpc/release_research_subscription_confirmation",
     {
       method: "POST",
@@ -345,6 +353,10 @@ async function releaseConfirmation(
       }),
     },
   );
+
+  if (!response.ok) {
+    throw new Error(`Subscription claim release failed (${response.status}).`);
+  }
 }
 
 async function handleGet(request: Request): Promise<Response> {
@@ -357,40 +369,46 @@ async function handleGet(request: Request): Promise<Response> {
     !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(token)
   ) {
     return htmlResponse(
-      page(
-        "Invalid Link",
-        "This link is invalid or incomplete. Please return to the VOC Research World website.",
-      ),
+      "Invalid link",
+      "This link is invalid or incomplete. Please return to the VOC Research World website.",
       400,
     );
   }
 
-  const subscribers = await db(
+  const lookup = await rest(
     `research_subscribers?select=id,email,status,confirmation_token&confirmation_token=eq.${encodeURIComponent(token)}&limit=1`,
   );
 
-  const subscriber = Array.isArray(subscribers)
-    ? subscribers[0] as Subscriber | undefined
-    : undefined;
+  if (!lookup.ok) {
+    throw new Error(`Subscription lookup failed (${lookup.status}).`);
+  }
+
+  const rows: Subscriber[] = await lookup.json();
+  const subscriber = rows[0];
 
   if (!subscriber) {
     return htmlResponse(
-      page(
-        "Link Not Found",
-        "This subscription link is invalid or may have expired.",
-      ),
+      "Invalid or expired link",
+      "This subscription link is no longer valid.",
       404,
     );
   }
 
   if (action === "unsubscribe") {
-    await db(
-      `research_subscribers?id=eq.${encodeURIComponent(subscriber.id)}`,
+    if (subscriber.status === "unsubscribed") {
+      return htmlResponse(
+        "Already unsubscribed",
+        "This email address is already unsubscribed.",
+      );
+    }
+
+    // This GET-based unsubscribe is retained for compatibility.
+    // Email security scanners may follow links automatically.
+    const result = await rest(
+      `research_subscribers?id=eq.${encodeURIComponent(subscriber.id)}&confirmation_token=eq.${encodeURIComponent(token)}`,
       {
         method: "PATCH",
-        headers: {
-          "Prefer": "return=minimal",
-        },
+        headers: { Prefer: "return=minimal" },
         body: JSON.stringify({
           status: "unsubscribed",
           unsubscribed_at: new Date().toISOString(),
@@ -398,48 +416,35 @@ async function handleGet(request: Request): Promise<Response> {
       },
     );
 
+    if (!result.ok) {
+      throw new Error(`Unsubscribe update failed (${result.status}).`);
+    }
+
     return htmlResponse(
-      page(
-        "Unsubscribed",
-        "Your email subscription has been updated. You will no longer receive research update emails.",
-      ),
+      "Unsubscribed",
+      "Your email subscription has been updated. You will no longer receive research update emails.",
     );
   }
 
   if (subscriber.status === "unsubscribed") {
     return htmlResponse(
-      page(
-        "Subscription Inactive",
-        "This subscription is inactive. Please subscribe again through the VOC Research World website.",
-      ),
-      400,
+      "Subscription inactive",
+      "This subscription is inactive. Please subscribe again through the VOC Research World website.",
     );
   }
 
   if (subscriber.status === "confirmed") {
     return htmlResponse(
-      page(
-        "Already Confirmed",
-        "Your email subscription has already been confirmed. Thank you for being part of VOC Research World.",
-      ),
+      "Already confirmed",
+      "Your email subscription has already been confirmed. Thank you for being part of VOC Research World.",
     );
   }
 
-  // Add the subscriber to the existing Brevo list.
-  await brevo("contacts", "POST", {
-    email: subscriber.email,
-    listIds: [BREVO_LIST_ID],
-    updateEnabled: true,
-  });
-
-  // Only the pending-to-confirmed transition can trigger the welcome email.
-  const changed = await db(
-    `research_subscribers?id=eq.${encodeURIComponent(subscriber.id)}&status=eq.pending`,
+  const update = await rest(
+    `research_subscribers?id=eq.${encodeURIComponent(subscriber.id)}&status=eq.pending&confirmation_token=eq.${encodeURIComponent(token)}`,
     {
       method: "PATCH",
-      headers: {
-        "Prefer": "return=representation",
-      },
+      headers: { Prefer: "return=representation" },
       body: JSON.stringify({
         status: "confirmed",
         confirmed_at: new Date().toISOString(),
@@ -447,46 +452,64 @@ async function handleGet(request: Request): Promise<Response> {
     },
   );
 
-  if (Array.isArray(changed) && changed.length > 0) {
+  if (!update.ok) {
+    throw new Error(`Subscription confirmation failed (${update.status}).`);
+  }
+
+  const updatedRows: Subscriber[] = await update.json();
+
+  if (updatedRows.length > 0) {
     try {
+      const contact = await brevo("contacts", "POST", {
+        email: subscriber.email,
+        listIds: [BREVO_LIST_ID],
+        updateEnabled: true,
+      });
+
+      // Brevo may report an existing contact as a conflict.
+      // A contact conflict is acceptable if it already exists.
+      if (!contact.ok && contact.status !== 400 && contact.status !== 409) {
+        throw new Error(`Brevo contact update failed (${contact.status}).`);
+      }
+
       await sendWelcomeEmail(subscriber.email);
-    } catch {
-      // Confirmation remains valid if the welcome email fails.
-      console.error("Welcome email delivery failed.");
+    } catch (error) {
+      console.error("Post-confirmation processing failed:", String(error));
+
+      return htmlResponse(
+        "Subscription confirmed",
+        "Your email address is confirmed. Some welcome services could not be completed; your subscription remains active.",
+      );
     }
 
     return htmlResponse(
-      page(
-        "Subscription Confirmed",
-        "Thank you. Your email address has been confirmed successfully. You will receive research updates from VOC Research World.",
-      ),
+      "Subscription confirmed",
+      "Thank you. Your email address has been confirmed successfully. You will receive research updates from VOC Research World.",
     );
   }
 
   // Re-read status if another request completed confirmation first.
-  const latest = await db(
+  const latest = await rest(
     `research_subscribers?select=status&id=eq.${encodeURIComponent(subscriber.id)}&limit=1`,
   );
 
-  const latestStatus = Array.isArray(latest)
-    ? latest[0]?.status
-    : undefined;
+  if (!latest.ok) {
+    throw new Error(`Subscription status check failed (${latest.status}).`);
+  }
 
-  if (latestStatus === "confirmed") {
+  const latestRows: { status: string }[] = await latest.json();
+
+  if (latestRows[0]?.status === "confirmed") {
     return htmlResponse(
-      page(
-        "Subscription Confirmed",
-        "Your email subscription is confirmed. Thank you for joining VOC Research World.",
-      ),
+      "Subscription confirmed",
+      "Your email subscription is confirmed. Thank you for joining VOC Research World.",
     );
   }
 
   return htmlResponse(
-    page(
-      "Unable to Confirm",
-      "We could not complete this request. Please try again or contact VOC Research World.",
-    ),
-    400,
+    "Unable to confirm",
+    "This subscription could not be confirmed. Please return to the website and try again.",
+    409,
   );
 }
 
@@ -494,24 +517,40 @@ async function handlePost(
   request: Request,
   origin: string | null,
 ): Promise<Response> {
-  const contentLength = Number(
-    request.headers.get("content-length") || "0",
-  );
+  const contentLengthHeader = request.headers.get("content-length");
 
-  if (contentLength > MAX_BODY_SIZE) {
-    return jsonResponse(
-      { error: "Request is too large." },
-      413,
-      origin,
-    );
+  if (contentLengthHeader !== null) {
+    const contentLength = Number(contentLengthHeader);
+
+    if (
+      !Number.isFinite(contentLength) ||
+      contentLength < 0 ||
+      contentLength > MAX_BODY_SIZE
+    ) {
+      return jsonResponse(
+        { error: "Request is too large or invalid." },
+        413,
+        origin,
+      );
+    }
   }
 
-  const rawBody = await request.text();
+  let rawBody: string;
 
-  if (rawBody.length > MAX_BODY_SIZE) {
+  try {
+    rawBody = await readBoundedBody(request, MAX_BODY_SIZE);
+  } catch (error) {
+    if (error instanceof Error && error.message === "PAYLOAD_TOO_LARGE") {
+      return jsonResponse(
+        { error: "Request is too large." },
+        413,
+        origin,
+      );
+    }
+
     return jsonResponse(
-      { error: "Request is too large." },
-      413,
+      { error: "Invalid request body." },
+      400,
       origin,
     );
   }
@@ -527,7 +566,7 @@ async function handlePost(
       Array.isArray(parsed)
     ) {
       return jsonResponse(
-        { error: "Invalid request." },
+        { error: "Invalid request body." },
         400,
         origin,
       );
@@ -542,15 +581,16 @@ async function handlePost(
     );
   }
 
-  // Honeypot: silently accept automated submissions without processing them.
+  // Honeypot: silently accept bot submissions without sending email.
   if (
     typeof input.website === "string" &&
     input.website.trim().length > 0
   ) {
-    return jsonResponse({
-      success: true,
-      message: "If the address is eligible, a confirmation email will be sent.",
-    }, 200, origin);
+    return jsonResponse(
+      { message: "If the address is eligible, a confirmation email will be sent." },
+      200,
+      origin,
+    );
   }
 
   if (typeof input.email !== "string") {
@@ -575,9 +615,7 @@ async function handlePost(
   }
 
   const genericResponse = {
-    success: true,
-    message:
-      "If the address is eligible, a confirmation email will be sent.",
+    message: "If the address is eligible, a confirmation email will be sent.",
   };
 
   const claim = await claimConfirmation(email);
@@ -589,40 +627,32 @@ async function handlePost(
     return jsonResponse(genericResponse, 200, origin);
   }
 
-  // Accept the migration's claim outcome and the equivalent send label.
   if (
-    claim.outcome !== "claimed" &&
-    claim.outcome !== "send"
+    claim.outcome !== "claimed" ||
+    typeof claim.confirmation_token !== "string" ||
+    typeof claim.claimed_at !== "string"
   ) {
-    throw new Error("Subscription claim could not be completed.");
+    throw new Error("Subscription claim returned an unexpected result.");
   }
 
   const token = claim.confirmation_token;
   const claimedAt = claim.claimed_at;
   const claimedEmail = claim.email || email;
 
-  if (
-    typeof token !== "string" ||
-    typeof claimedAt !== "string"
-  ) {
-    throw new Error("Subscription claim data is incomplete.");
-  }
-
   try {
     await sendConfirmationEmail(claimedEmail, token);
   } catch (error) {
+    console.error("Confirmation email delivery failed.");
+
     try {
-      await releaseConfirmation(
-        claimedEmail,
-        token,
-        claimedAt,
-      );
-    } catch {
+      await releaseConfirmation(claimedEmail, token, claimedAt);
+    } catch (releaseError) {
       console.error("Failed to release subscription email claim.");
+      console.error(String(releaseError));
     }
 
-    console.error("Confirmation email delivery failed.");
-    throw error;
+    // Do not disclose whether the address exists.
+    return jsonResponse(genericResponse, 200, origin);
   }
 
   return jsonResponse(genericResponse, 200, origin);
@@ -655,14 +685,11 @@ Deno.serve(async (request: Request): Promise<Response> => {
       origin,
     );
   } catch (error) {
-    console.error(
-      "Research subscription request failed:",
-      error instanceof Error ? error.message : "Unknown error",
-    );
+    console.error("Research subscription request failed:", String(error));
 
     return jsonResponse(
-      { error: "The request could not be completed. Please try again later." },
-      500,
+      { error: "The subscription service is temporarily unavailable." },
+      503,
       origin,
     );
   }
