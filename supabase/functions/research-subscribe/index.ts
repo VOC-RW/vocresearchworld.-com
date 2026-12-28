@@ -141,6 +141,99 @@ function htmlResponse(
   );
 }
 
+function actionPage(
+  action: "confirm" | "unsubscribe",
+  token: string,
+): Response {
+  const isConfirm = action === "confirm";
+
+  const title = isConfirm
+    ? "Confirm your subscription"
+    : "Confirm your unsubscribe request";
+
+  const message = isConfirm
+    ? "Please confirm that you want to receive research and publication updates from VOC Research World."
+    : "Please confirm that you want to stop receiving research and publication update emails.";
+
+  const buttonText = isConfirm
+    ? "Confirm Subscription"
+    : "Unsubscribe";
+
+  const safeToken = escapeHtml(token);
+  const safeTitle = escapeHtml(title);
+  const safeMessage = escapeHtml(message);
+  const safeButton = escapeHtml(buttonText);
+
+  return new Response(
+    `<!doctype html>
+    <html lang="en">
+    <head>
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      <meta name="robots" content="noindex,nofollow">
+      <title>${safeTitle} | VOC Research World</title>
+      <style>
+        body {
+          margin: 0;
+          padding: 24px;
+          background: #f3f7fa;
+          font-family: Arial, sans-serif;
+          color: #142c3d;
+        }
+        main {
+          max-width: 600px;
+          margin: 70px auto;
+          background: white;
+          padding: 35px;
+          border-radius: 12px;
+          box-shadow: 0 8px 35px rgba(0,0,0,.07);
+          text-align: center;
+        }
+        h1 { color: #061827; }
+        p { line-height: 1.7; }
+        button {
+          display: inline-block;
+          border: 0;
+          border-radius: 6px;
+          padding: 14px 24px;
+          background: #087fb5;
+          color: white;
+          font-size: 16px;
+          font-weight: bold;
+          cursor: pointer;
+        }
+        button:hover { background: #06658f; }
+        a { color: #087fb5; }
+      </style>
+    </head>
+    <body>
+      <main>
+        <h1>${safeTitle}</h1>
+        <p>${safeMessage}</p>
+        <form method="POST" action="${FUNCTION_URL}">
+          <input type="hidden" name="action" value="${action}">
+          <input type="hidden" name="token" value="${safeToken}">
+          <button type="submit">${safeButton}</button>
+        </form>
+        <p><a href="${SITE_URL}">Return to VOC Research World</a></p>
+      </main>
+    </body>
+    </html>`,
+    {
+      status: 200,
+      headers: {
+        "Content-Type": "text/html; charset=utf-8",
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "DENY",
+        "Referrer-Policy": "no-referrer",
+        "Content-Security-Policy":
+          "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+      },
+    },
+  );
+}
+
 function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, (character) => ({
     "&": "&amp;",
@@ -149,6 +242,11 @@ function escapeHtml(value: string): string {
     '"': "&quot;",
     "'": "&#39;",
   })[character]!);
+}
+
+function validToken(token: string): boolean {
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+    .test(token);
 }
 
 async function readBoundedBody(
@@ -248,6 +346,7 @@ async function registerBrevoContact(email: string): Promise<void> {
 
   if (!response.ok) {
     const providerMessage = await response.text().catch(() => "");
+
     console.error(
       "Brevo contact registration failed:",
       response.status,
@@ -289,9 +388,10 @@ async function sendConfirmationEmail(
           <p>
             <a href="${safeUrl}"
               style="display:inline-block;background:#087fb5;color:white;text-decoration:none;padding:13px 20px;border-radius:6px">
-              Confirm Subscription
+              Review Subscription
             </a>
           </p>
+          <p>Opening this link will not confirm your subscription automatically. You must press the confirmation button on the page.</p>
           <p>If you did not request this subscription, you can ignore this email.</p>
           <p style="font-size:13px;color:#718096">Email address: ${safeEmail}</p>
         </div>
@@ -378,22 +478,7 @@ async function releaseConfirmation(
   }
 }
 
-async function handleGet(request: Request): Promise<Response> {
-  const url = new URL(request.url);
-  const action = url.searchParams.get("action");
-  const token = url.searchParams.get("token") || "";
-
-  if (
-    !["confirm", "unsubscribe"].includes(action || "") ||
-    !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(token)
-  ) {
-    return htmlResponse(
-      "Invalid link",
-      "This link is invalid or incomplete. Please return to the VOC Research World website.",
-      400,
-    );
-  }
-
+async function findSubscriber(token: string): Promise<Subscriber | null> {
   const lookup = await rest(
     `research_subscribers?select=id,email,status,confirmation_token&confirmation_token=eq.${encodeURIComponent(token)}&limit=1`,
   );
@@ -403,7 +488,108 @@ async function handleGet(request: Request): Promise<Response> {
   }
 
   const rows: Subscriber[] = await lookup.json();
-  const subscriber = rows[0];
+  return rows[0] || null;
+}
+
+/*
+ * GET only displays the action page.
+ * It does not modify subscriber records or call Brevo.
+ */
+async function handleGet(request: Request): Promise<Response> {
+  const url = new URL(request.url);
+  const action = url.searchParams.get("action");
+  const token = url.searchParams.get("token") || "";
+
+  if (
+    !["confirm", "unsubscribe"].includes(action || "") ||
+    !validToken(token)
+  ) {
+    return htmlResponse(
+      "Invalid link",
+      "This link is invalid or incomplete. Please return to the VOC Research World website.",
+      400,
+    );
+  }
+
+  const subscriber = await findSubscriber(token);
+
+  if (!subscriber) {
+    return htmlResponse(
+      "Invalid or expired link",
+      "This subscription link is no longer valid.",
+      404,
+    );
+  }
+
+  if (action === "confirm") {
+    if (subscriber.status === "unsubscribed") {
+      return htmlResponse(
+        "Subscription inactive",
+        "This subscription is inactive. Please subscribe again through the VOC Research World website.",
+      );
+    }
+
+    if (subscriber.status === "confirmed") {
+      return htmlResponse(
+        "Already confirmed",
+        "Your email subscription has already been confirmed. Thank you for being part of VOC Research World.",
+      );
+    }
+
+    return actionPage("confirm", token);
+  }
+
+  if (subscriber.status === "unsubscribed") {
+    return htmlResponse(
+      "Already unsubscribed",
+      "This email address is already unsubscribed.",
+    );
+  }
+
+  return actionPage("unsubscribe", token);
+}
+
+/*
+ * POST performs the requested action only after the visitor
+ * explicitly submits the HTML confirmation form.
+ */
+async function handleTokenPost(request: Request): Promise<Response> {
+  let rawBody: string;
+
+  try {
+    rawBody = await readBoundedBody(request, MAX_BODY_SIZE);
+  } catch (error) {
+    if (error instanceof Error && error.message === "PAYLOAD_TOO_LARGE") {
+      return htmlResponse(
+        "Request too large",
+        "The request exceeded the permitted size.",
+        413,
+      );
+    }
+
+    return htmlResponse(
+      "Invalid request",
+      "The request could not be processed.",
+      400,
+    );
+  }
+
+  const form = new URLSearchParams(rawBody);
+  const action = form.get("action") || "";
+  const token = form.get("token") || "";
+
+  if (
+    !["confirm", "unsubscribe"].includes(action) ||
+    !validToken(token)
+  ) {
+    return htmlResponse(
+      "Invalid link",
+      "This request is invalid or incomplete.",
+      400,
+    );
+  }
+
+  const subscriber = await findSubscriber(token);
 
   if (!subscriber) {
     return htmlResponse(
@@ -421,9 +607,8 @@ async function handleGet(request: Request): Promise<Response> {
       );
     }
 
-    // Retained for compatibility. Email security scanners may follow GET links.
     const result = await rest(
-      `research_subscribers?id=eq.${encodeURIComponent(subscriber.id)}&confirmation_token=eq.${encodeURIComponent(token)}`,
+      `research_subscribers?id=eq.${encodeURIComponent(subscriber.id)}&confirmation_token=eq.${encodeURIComponent(token)}&status=neq.unsubscribed`,
       {
         method: "PATCH",
         headers: { Prefer: "return=minimal" },
@@ -454,15 +639,13 @@ async function handleGet(request: Request): Promise<Response> {
   if (subscriber.status === "confirmed") {
     return htmlResponse(
       "Already confirmed",
-      "Your email subscription has already been confirmed. Thank you for being part of VOC Research World.",
+      "Your email subscription has already been confirmed.",
     );
   }
 
   /*
-   * IMPORTANT:
-   * Register/update the contact in Brevo BEFORE marking the database row
-   * as confirmed. If Brevo fails, the database remains pending and the
-   * user can retry the confirmation link.
+   * Register/update the Brevo contact before changing
+   * the database status to confirmed.
    */
   await registerBrevoContact(subscriber.email);
 
@@ -485,11 +668,9 @@ async function handleGet(request: Request): Promise<Response> {
   const updatedRows: Subscriber[] = await update.json();
 
   if (updatedRows.length > 0) {
-    // Only the request that changed pending -> confirmed sends the welcome email.
     try {
       await sendWelcomeEmail(subscriber.email);
     } catch (error) {
-      // Confirmation is already valid. Do not undo it because a welcome email failed.
       console.error("Welcome email delivery failed:", String(error));
 
       return htmlResponse(
@@ -506,7 +687,8 @@ async function handleGet(request: Request): Promise<Response> {
 
   /*
    * Another request may have completed confirmation concurrently.
-   * Re-read the status so we do not send a second welcome email.
+   * Only the request that changes pending to confirmed sends
+   * the welcome email.
    */
   const latest = await rest(
     `research_subscribers?select=status&id=eq.${encodeURIComponent(subscriber.id)}&limit=1`,
@@ -670,7 +852,6 @@ async function handlePost(
       console.error(String(releaseError));
     }
 
-    // Do not disclose whether the address exists.
     return jsonResponse(genericResponse, 200, origin);
   }
 
@@ -695,7 +876,27 @@ Deno.serve(async (request: Request): Promise<Response> => {
     }
 
     if (request.method === "POST") {
-      return await handlePost(request, origin);
+      const contentType = (
+        request.headers.get("content-type") || ""
+      ).toLowerCase();
+
+      if (
+        contentType.includes(
+          "application/x-www-form-urlencoded",
+        )
+      ) {
+        return await handleTokenPost(request);
+      }
+
+      if (contentType.includes("application/json")) {
+        return await handlePost(request, origin);
+      }
+
+      return jsonResponse(
+        { error: "Unsupported content type." },
+        415,
+        origin,
+      );
     }
 
     return jsonResponse(
@@ -704,7 +905,10 @@ Deno.serve(async (request: Request): Promise<Response> => {
       origin,
     );
   } catch (error) {
-    console.error("Research subscription request failed:", String(error));
+    console.error(
+      "Research subscription request failed:",
+      String(error),
+    );
 
     return jsonResponse(
       { error: "The subscription service is temporarily unavailable." },
