@@ -180,3 +180,57 @@ Tagline: SCIENCE · INNOVATION · GLOBAL IMPACT
    Expected:
    - An already-unsubscribed message is displayed.
    - No additional update is performed.
+
+## Publication Notification Replay and Delivery Tests
+
+1. Submit a valid publication webhook.
+
+   Expected:
+   - One event record is created.
+   - One delivery record is created per confirmed subscriber.
+   - Unconfirmed subscribers are excluded.
+
+2. Submit the identical webhook again.
+
+   Expected:
+   - No duplicate event is created.
+   - No duplicate recipient records are created.
+   - Already-sent recipients are not sent another email.
+
+3. Submit two identical webhooks concurrently.
+
+   Expected:
+   - Only one event is created.
+   - A recipient cannot be claimed by two workers simultaneously.
+
+4. Simulate a failed Brevo delivery.
+
+   Expected:
+   - The delivery is marked failed.
+   - The attempt count is recorded.
+   - The recipient can be retried.
+
+5. Simulate a worker interruption after claiming a delivery.
+
+   Expected:
+   - The delivery remains sending until its lease expires.
+   - An expired lease can be reclaimed.
+
+6. Complete a successful delivery.
+
+   Expected:
+   - Its status becomes sent.
+   - Its sent timestamp is recorded.
+   - It cannot be claimed again.
+
+7. Confirm that unsubscribed recipients are not claimed.
+
+8. Confirm that invalid event keys and invalid RPC parameters are rejected.
+
+9. Confirm that anonymous and authenticated users cannot directly access tracking tables or execute delivery RPCs.
+
+10. Confirm that publication and Knowledge Hub notifications both work.
+
+11. Confirm that failed deliveries remain available for retry and that maximum-attempt limits are respected.
+
+12. Confirm that notification logs do not expose subscriber email addresses or secrets.
