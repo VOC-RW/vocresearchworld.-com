@@ -1,16 +1,14 @@
-
 -- VOC Research World
--- Scheduled publication notification retry worker.
+-- Timestamped HMAC-SHA256 publication notification scheduler.
 -- REVIEW ONLY: do not execute without explicit approval.
 
 BEGIN;
 
 -- ============================================================
--- 1. ENABLE THE SCHEDULING EXTENSION
+-- 1. ENABLE THE REQUIRED SCHEDULING EXTENSION
 -- ============================================================
 
 CREATE EXTENSION IF NOT EXISTS pg_cron;
-
 
 -- ============================================================
 -- 2. VERIFY REQUIRED COMPONENTS AND SCHEDULE THE WORKER
@@ -21,7 +19,7 @@ DECLARE
   v_retry_secret text;
 BEGIN
 
-  -- Confirm the dedicated worker secret exists in Vault.
+  -- Confirm that the dedicated secret exists in Vault.
   SELECT decrypted_secret
   INTO v_retry_secret
   FROM vault.decrypted_secrets
@@ -34,6 +32,15 @@ BEGIN
       'Missing or invalid publication retry worker Vault secret';
   END IF;
 
+  -- Confirm the required HMAC function is available.
+  IF pg_catalog.to_regprocedure(
+    'extensions.hmac(bytea,bytea,text)'
+  ) IS NULL
+  THEN
+    RAISE EXCEPTION
+      'Required HMAC function is unavailable';
+  END IF;
+
   -- Confirm pg_net HTTP functionality is available.
   IF pg_catalog.to_regprocedure(
     'net.http_post(text,jsonb,jsonb,jsonb,integer)'
@@ -43,7 +50,9 @@ BEGIN
       'Required net.http_post function is unavailable';
   END IF;
 
-  -- A stable job name makes this scheduling operation repeatable.
+  -- Schedule the worker using a stable job name.
+  -- The reusable secret is never placed in HTTP headers.
+
   PERFORM cron.schedule(
     'voc-publication-notification-retry',
     '*/5 * * * *',
@@ -52,8 +61,11 @@ BEGIN
     DO $worker$
     DECLARE
       v_secret text;
+      v_timestamp text;
+      v_signature text;
     BEGIN
 
+      -- Retrieve the secret only when the scheduled job runs.
       SELECT decrypted_secret
       INTO v_secret
       FROM vault.decrypted_secrets
@@ -66,6 +78,26 @@ BEGIN
           'Publication retry worker secret unavailable';
       END IF;
 
+      -- Generate a Unix timestamp in seconds.
+            v_timestamp :=
+        pg_catalog.floor(
+          EXTRACT(
+            EPOCH FROM pg_catalog.clock_timestamp()
+          )
+        )::bigint::text;
+
+      -- Sign the timestamp using HMAC-SHA256.
+      v_signature :=
+        pg_catalog.encode(
+          extensions.hmac(
+            pg_catalog.convert_to(v_timestamp, 'UTF8'),
+            pg_catalog.convert_to(v_secret, 'UTF8'),
+            'sha256'
+          ),
+          'hex'
+        );
+
+      -- Send timestamp and signature only.
       PERFORM net.http_post(
         url :=
           'https://wngsqgjkendxqmlgwvjy.supabase.co/functions/v1/publication-notification-retry',
@@ -73,8 +105,10 @@ BEGIN
         headers := pg_catalog.jsonb_build_object(
           'Content-Type',
           'application/json',
-          'x-voc-retry-secret',
-          v_secret
+          'x-voc-retry-timestamp',
+          v_timestamp,
+          'x-voc-retry-signature',
+          v_signature
         ),
 
         body := '{}'::jsonb,
