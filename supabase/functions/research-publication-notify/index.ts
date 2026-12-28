@@ -11,20 +11,51 @@ const SENDER_EMAIL = "aolaniyan59@gmail.com";
 const SENDER_NAME = "VOC Research World";
 
 const PAGE_SIZE = 500;
+const MAX_SUBSCRIBERS = 50000;
 const MAX_PAYLOAD_BYTES = 1_000_000;
 
-function response(message: string, status = 200): Response {
-  return new Response(JSON.stringify({ message }), {
-    status,
-    headers: {
-      "Content-Type": "application/json",
-      "Cache-Control": "no-store",
+const CLAIM_BATCH_SIZE = 5;
+const CLAIM_LEASE_SECONDS = 1800;
+const MAX_ATTEMPTS = 5;
+
+const MAX_RUNTIME_MS = 90_000;
+const EMAIL_TIMEOUT_MS = 20_000;
+
+type Subscriber = {
+  id: string;
+};
+
+type Delivery = {
+  subscriber_id: string;
+  email: string;
+  attempt: number;
+};
+
+function response(
+  message: string,
+  status = 200,
+  extra: Record<string, unknown> = {},
+): Response {
+  return new Response(
+    JSON.stringify({ message, ...extra }),
+    {
+      status,
+      headers: {
+        "Content-Type": "application/json",
+        "Cache-Control": "no-store",
+      },
     },
-  });
+  );
 }
 
-// Compare secrets without returning early on a character mismatch.
-function constantTimeEqual(expected: string, supplied: string): boolean {
+// ============================================================
+// 1. WEBHOOK SECRET COMPARISON
+// ============================================================
+
+function constantTimeEqual(
+  expected: string,
+  supplied: string,
+): boolean {
   const encoder = new TextEncoder();
   const a = encoder.encode(expected);
   const b = encoder.encode(supplied);
@@ -41,6 +72,10 @@ function constantTimeEqual(expected: string, supplied: string): boolean {
   return difference === 0;
 }
 
+// ============================================================
+// 2. HTML ESCAPING
+// ============================================================
+
 function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, (character) => ({
     "&": "&amp;",
@@ -51,8 +86,10 @@ function escapeHtml(value: string): string {
   })[character]!);
 }
 
-// Enforce the body limit against bytes actually received.
-// Content-Length is checked separately but is never trusted as the only limit.
+// ============================================================
+// 3. BOUNDED REQUEST BODY READER
+// ============================================================
+
 async function readBoundedBody(
   request: Request,
   maximumBytes: number,
@@ -76,7 +113,7 @@ async function readBoundedBody(
       totalBytes += value.byteLength;
 
       if (totalBytes > maximumBytes) {
-        await reader.cancel("Request body exceeds the allowed size.");
+        await reader.cancel("Payload too large.");
         throw new Error("PAYLOAD_TOO_LARGE");
       }
 
@@ -94,15 +131,68 @@ async function readBoundedBody(
     offset += chunk.byteLength;
   }
 
-  return new TextDecoder("utf-8", { fatal: true }).decode(body);
+  return new TextDecoder("utf-8", {
+    fatal: true,
+  }).decode(body);
 }
 
-async function getConfirmedSubscribers(): Promise<{ email: string }[]> {
-  const subscribers: { email: string }[] = [];
+// ============================================================
+// 4. SUPABASE REST RPC HELPER
+// ============================================================
 
-  for (let offset = 0; ; offset += PAGE_SIZE) {
-    const url = new URL(`${SUPABASE_URL}/rest/v1/research_subscribers`);
-    url.searchParams.set("select", "email");
+async function callRpc<T>(
+  functionName: string,
+  parameters: Record<string, unknown>,
+): Promise<T> {
+  const url = new URL(
+    `/rest/v1/rpc/${functionName}`,
+    SUPABASE_URL,
+  );
+
+  const result = await fetch(url, {
+    method: "POST",
+    headers: {
+      apikey: SERVICE_KEY,
+      Authorization: `Bearer ${SERVICE_KEY}`,
+      "Content-Type": "application/json",
+      Accept: "application/json",
+    },
+    body: JSON.stringify(parameters),
+    signal: AbortSignal.timeout(20000),
+  });
+
+  if (!result.ok) {
+    // Do not expose provider responses, subscriber data or secrets.
+    throw new Error(`Database RPC failed (${result.status}).`);
+  }
+
+  const raw = await result.text();
+
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    throw new Error("Database RPC returned an invalid response.");
+  }
+}
+
+// ============================================================
+// 5. GET CONFIRMED SUBSCRIBER IDS
+// ============================================================
+
+async function getConfirmedSubscriberIds(): Promise<string[]> {
+  const subscribers: string[] = [];
+
+  for (
+    let offset = 0;
+    ;
+    offset += PAGE_SIZE
+  ) {
+    const url = new URL(
+      "/rest/v1/research_subscribers",
+      SUPABASE_URL,
+    );
+
+    url.searchParams.set("select", "id");
     url.searchParams.set("status", "eq.confirmed");
     url.searchParams.set("order", "id.asc");
 
@@ -112,30 +202,75 @@ async function getConfirmedSubscribers(): Promise<{ email: string }[]> {
         Authorization: `Bearer ${SERVICE_KEY}`,
         Range: `${offset}-${offset + PAGE_SIZE - 1}`,
       },
+      signal: AbortSignal.timeout(20000),
     });
 
     if (!result.ok) {
-      throw new Error(`Subscriber lookup failed (${result.status}).`);
+      throw new Error(
+        `Subscriber lookup failed (${result.status}).`,
+      );
     }
 
     const page: unknown = await result.json();
 
     if (!Array.isArray(page)) {
-      throw new Error("Subscriber lookup returned an invalid response.");
+      throw new Error(
+        "Subscriber lookup returned an invalid response.",
+      );
     }
 
-    subscribers.push(
-      ...page.filter(
-        (item): item is { email: string } =>
-          typeof item?.email === "string" && item.email.length > 0,
-      ),
-    );
+    for (const item of page) {
+      if (
+        item &&
+        typeof item === "object" &&
+        typeof item.id === "string"
+      ) {
+        subscribers.push(item.id);
+      }
+    }
+
+    if (subscribers.length > MAX_SUBSCRIBERS) {
+      throw new Error(
+        "Subscriber count exceeds the configured safety limit.",
+      );
+    }
 
     if (page.length < PAGE_SIZE) break;
   }
 
   return subscribers;
 }
+
+// ============================================================
+// 6. CREATE DETERMINISTIC EVENT KEY
+// ============================================================
+
+async function createEventKey(
+  table: string,
+  recordId: string,
+  updatedAt: string,
+): Promise<string> {
+  const canonicalEvent = JSON.stringify({
+    schema: "public",
+    table,
+    recordId,
+    updatedAt,
+    transition: "published",
+  });
+
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(canonicalEvent),
+  );
+
+  return Array.from(new Uint8Array(digest))
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+// ============================================================
+// 7. SEND ONE BREVO EMAIL
+// ============================================================
 
 async function sendEmail(
   recipient: string,
@@ -145,83 +280,355 @@ async function sendEmail(
 ): Promise<void> {
   const html = `
     <div style="font-family:Arial,sans-serif;line-height:1.7;color:#142c3d;max-width:640px;margin:auto">
+
       <div style="background:#061827;padding:24px;border-radius:10px 10px 0 0;color:white">
+
         <p style="margin:0;color:#60d2d6;letter-spacing:.12em;font-weight:bold">
           VOC RESEARCH WORLD
         </p>
-        <h1 style="font-size:24px;margin:12px 0 0">New research published</h1>
+
+        <h1 style="font-size:24px;margin:12px 0 0">
+          New research published
+        </h1>
+
       </div>
 
       <div style="padding:24px;border:1px solid #dce7ed;border-top:0;border-radius:0 0 10px 10px">
+
         <p>A new research publication is now available:</p>
 
-        <h2 style="font-size:20px;color:#061827">${escapeHtml(title)}</h2>
+        <h2 style="font-size:20px;color:#061827">
+          ${escapeHtml(title)}
+        </h2>
 
         ${summary ? `<p>${escapeHtml(summary)}</p>` : ""}
 
         <p style="margin:28px 0">
-          <a href="${link}"
-             style="background:#087fb5;color:white;text-decoration:none;padding:13px 20px;border-radius:6px;display:inline-block;font-weight:bold">
+
+          <a
+            href="${link}"
+            style="background:#087fb5;color:white;text-decoration:none;padding:13px 20px;border-radius:6px;display:inline-block;font-weight:bold"
+          >
             Read on VOC Research World
           </a>
+
         </p>
 
         <p style="font-size:12px;color:#657987">
-          You received this email because you confirmed your subscription
-          to publication updates. To stop receiving updates, use the
-          unsubscribe link on the website or contact us at ${SENDER_EMAIL}.
+          You received this email because you confirmed your
+          subscription to publication updates. To stop receiving
+          updates, use the unsubscribe link on the website or
+          contact us at ${SENDER_EMAIL}.
         </p>
 
         <p style="font-size:12px;color:#657987">
           Science · Innovation · Global Impact
         </p>
+
       </div>
     </div>
   `;
 
-  const result = await fetch("https://api.brevo.com/v3/smtp/email", {
-    method: "POST",
-    headers: {
-      "api-key": BREVO_API_KEY,
-      accept: "application/json",
-      "content-type": "application/json",
-    },
-    body: JSON.stringify({
-      sender: {
-        name: SENDER_NAME,
-        email: SENDER_EMAIL,
+  const result = await fetch(
+    "https://api.brevo.com/v3/smtp/email",
+    {
+      method: "POST",
+      headers: {
+        "api-key": BREVO_API_KEY,
+        accept: "application/json",
+        "content-type": "application/json",
       },
-      to: [{ email: recipient }],
-      subject: `New research published: ${title}`,
-      htmlContent: html,
-    }),
-  });
+
+      body: JSON.stringify({
+        sender: {
+          name: SENDER_NAME,
+          email: SENDER_EMAIL,
+        },
+
+        to: [{ email: recipient }],
+
+        subject: `New research published: ${title}`,
+
+        htmlContent: html,
+      }),
+
+      signal: AbortSignal.timeout(EMAIL_TIMEOUT_MS),
+    },
+  );
 
   if (!result.ok) {
-    // Do not log the recipient address or provider response body.
-    throw new Error(`Brevo delivery failed (${result.status}).`);
+    // Do not log the recipient or raw Brevo response.
+    throw new Error(
+      `Brevo delivery failed (${result.status}).`,
+    );
   }
 }
+
+// ============================================================
+// 8. PREPARE EVENT AND RECIPIENT SNAPSHOT
+// ============================================================
+
+async function prepareEvent(
+  eventKey: string,
+  table: string,
+  recordId: string,
+  title: string,
+  summary: string,
+  link: string,
+  subscriberIds: string[],
+): Promise<boolean> {
+  const result = await callRpc<boolean>(
+    "prepare_publication_notification_event",
+    {
+      p_event_key: eventKey,
+      p_table_name: table,
+      p_record_id: recordId,
+      p_title: title,
+      p_summary: summary,
+      p_publication_url: link,
+      p_subscriber_ids: subscriberIds,
+    },
+  );
+
+  if (typeof result !== "boolean") {
+    throw new Error(
+      "Event preparation returned an invalid response.",
+    );
+  }
+
+  // false means this event already exists.
+  // We still process its outstanding deliveries.
+  return result;
+}
+
+// ============================================================
+// 9. CLAIM DELIVERY BATCH
+// ============================================================
+
+async function claimDeliveries(
+  eventKey: string,
+): Promise<Delivery[]> {
+  const result = await callRpc<Delivery[]>(
+    "claim_publication_notification_deliveries",
+    {
+      p_event_key: eventKey,
+      p_limit: CLAIM_BATCH_SIZE,
+      p_lease_seconds: CLAIM_LEASE_SECONDS,
+      p_max_attempts: MAX_ATTEMPTS,
+    },
+  );
+
+  if (!Array.isArray(result)) {
+    throw new Error(
+      "Delivery claim returned an invalid response.",
+    );
+  }
+
+  return result;
+}
+
+// ============================================================
+// 10. COMPLETE A DELIVERY
+// ============================================================
+
+async function completeDelivery(
+  eventKey: string,
+  delivery: Delivery,
+): Promise<boolean> {
+  return await callRpc<boolean>(
+    "complete_publication_notification_delivery",
+    {
+      p_event_key: eventKey,
+      p_subscriber_id: delivery.subscriber_id,
+      p_attempt: delivery.attempt,
+    },
+  );
+}
+
+// ============================================================
+// 11. MARK A DELIVERY FAILED
+// ============================================================
+
+async function failDelivery(
+  eventKey: string,
+  delivery: Delivery,
+  errorMessage: string,
+): Promise<boolean> {
+  return await callRpc<boolean>(
+    "fail_publication_notification_delivery",
+    {
+      p_event_key: eventKey,
+      p_subscriber_id: delivery.subscriber_id,
+      p_attempt: delivery.attempt,
+      p_error: errorMessage.slice(0, 200),
+    },
+  );
+}
+
+// ============================================================
+// 12. PROCESS CLAIMED DELIVERIES
+// ============================================================
+
+async function processDeliveries(
+  eventKey: string,
+  title: string,
+  summary: string,
+  link: string,
+): Promise<{
+  sent: number;
+  failed: number;
+  batches: number;
+  limitReached: boolean;
+}> {
+  const startedAt = Date.now();
+
+  let sent = 0;
+  let failed = 0;
+  let batches = 0;
+
+  while (
+    Date.now() - startedAt < MAX_RUNTIME_MS
+  ) {
+    const deliveries = await claimDeliveries(eventKey);
+
+    if (deliveries.length === 0) {
+      return {
+        sent,
+        failed,
+        batches,
+        limitReached: false,
+      };
+    }
+
+    batches++;
+
+    // Process only a small claimed batch concurrently.
+    const results = await Promise.all(
+      deliveries.map(async (delivery) => {
+        try {
+          if (
+            typeof delivery.subscriber_id !== "string" ||
+            typeof delivery.email !== "string" ||
+            !Number.isInteger(delivery.attempt) ||
+            delivery.attempt < 1
+          ) {
+            throw new Error("Invalid claimed delivery.");
+          }
+
+          await sendEmail(
+            delivery.email,
+            title,
+            summary,
+            link,
+          );
+
+          const completed = await completeDelivery(
+            eventKey,
+            delivery,
+          );
+
+          if (!completed) {
+            // A newer worker may own this delivery now.
+            return "stale" as const;
+          }
+
+          return "sent" as const;
+
+        } catch {
+          // Use a generic error. Do not store recipient data,
+          // API responses or secrets in the delivery record.
+
+          try {
+            const recorded = await failDelivery(
+              eventKey,
+              delivery,
+              "Email delivery or completion failed.",
+            );
+
+            if (!recorded) {
+              return "stale" as const;
+            }
+
+          } catch {
+            // If failure recording also fails, the lease will
+            // eventually expire and permit recovery.
+            return "unrecorded" as const;
+          }
+
+          return "failed" as const;
+        }
+      }),
+    );
+
+    const batchHadFailure = results.some(
+      (item) =>
+        item === "failed" ||
+        item === "unrecorded" ||
+        item === "stale",
+    );
+
+    for (const item of results) {
+      if (item === "sent") sent++;
+      if (item === "failed" || item === "unrecorded") failed++;
+    }
+
+    // Do not immediately retry a failed recipient in the
+    // same invocation. Leave it available for a later retry.
+    if (batchHadFailure) {
+      return {
+        sent,
+        failed,
+        batches,
+        limitReached: true,
+      };
+    }
+  }
+
+  return {
+    sent,
+    failed,
+    batches,
+    limitReached: true,
+  };
+}
+
+// ============================================================
+// 13. MAIN WEBHOOK HANDLER
+// ============================================================
 
 Deno.serve(async (req: Request) => {
   if (req.method !== "POST") {
     return response("Method not allowed.", 405);
   }
 
-  // Fail closed if required configuration is missing.
-  if (!HOOK_SECRET || !SERVICE_KEY || !SUPABASE_URL || !BREVO_API_KEY) {
-    console.error("Publication notification configuration is incomplete.");
-    return response("Service configuration unavailable.", 503);
+  // Fail closed when configuration is incomplete.
+  if (
+    !HOOK_SECRET ||
+    !SERVICE_KEY ||
+    !SUPABASE_URL ||
+    !BREVO_API_KEY
+  ) {
+    console.error(
+      "Publication notification configuration is incomplete.",
+    );
+
+    return response(
+      "Service configuration unavailable.",
+      503,
+    );
   }
 
-  const suppliedSecret = req.headers.get("x-voc-hook-secret") ?? "";
+  // Authenticate webhook.
+  const suppliedSecret =
+    req.headers.get("x-voc-hook-secret") ?? "";
 
   if (!constantTimeEqual(HOOK_SECRET, suppliedSecret)) {
     return response("Unauthorized.", 401);
   }
 
-  // Reject an obviously oversized request before reading its body.
-  const contentLengthHeader = req.headers.get("content-length");
+  // Check declared payload size.
+  const contentLengthHeader =
+    req.headers.get("content-length");
 
   if (contentLengthHeader !== null) {
     const contentLength = Number(contentLengthHeader);
@@ -231,7 +638,10 @@ Deno.serve(async (req: Request) => {
       contentLength < 0 ||
       contentLength > MAX_PAYLOAD_BYTES
     ) {
-      return response("Payload too large or invalid.", 413);
+      return response(
+        "Payload too large or invalid.",
+        413,
+      );
     }
   }
 
@@ -239,9 +649,15 @@ Deno.serve(async (req: Request) => {
     let rawBody: string;
 
     try {
-      rawBody = await readBoundedBody(req, MAX_PAYLOAD_BYTES);
+      rawBody = await readBoundedBody(
+        req,
+        MAX_PAYLOAD_BYTES,
+      );
     } catch (error) {
-      if (error instanceof Error && error.message === "PAYLOAD_TOO_LARGE") {
+      if (
+        error instanceof Error &&
+        error.message === "PAYLOAD_TOO_LARGE"
+      ) {
         return response("Payload too large.", 413);
       }
 
@@ -266,10 +682,13 @@ Deno.serve(async (req: Request) => {
 
     const payload = parsed as Record<string, unknown>;
 
+    const table = payload.table;
+
     if (
       payload.schema !== "public" ||
-      !["publications", "knowledge_articles"].includes(
-        String(payload.table),
+      (
+        table !== "publications" &&
+        table !== "knowledge_articles"
       ) ||
       !payload.record ||
       typeof payload.record !== "object" ||
@@ -278,7 +697,8 @@ Deno.serve(async (req: Request) => {
       return response("Ignored unsupported event.");
     }
 
-    const record = payload.record as Record<string, unknown>;
+    const record =
+      payload.record as Record<string, unknown>;
 
     const oldRecord =
       payload.old_record &&
@@ -287,19 +707,52 @@ Deno.serve(async (req: Request) => {
         ? payload.old_record as Record<string, unknown>
         : null;
 
-    // Notify only when a record enters the published state.
+    // Notify only when the record enters published status.
     if (
       record.status !== "published" ||
       oldRecord?.status === "published"
     ) {
-      return response("No new publication transition; ignored.");
+      return response(
+        "No new publication transition; ignored.",
+      );
     }
 
-    const title = (
-      typeof record.title === "string" && record.title.trim()
-        ? record.title.trim()
-        : "New research"
-    ).slice(0, 300);
+    // Validate the source identity and update timestamp.
+    const recordId =
+      typeof record.id === "string"
+        ? record.id
+        : "";
+
+    const updatedAt =
+      typeof record.updated_at === "string"
+        ? record.updated_at
+        : "";
+
+    const uuidPattern =
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+    if (
+      !uuidPattern.test(recordId) ||
+      !updatedAt ||
+      !Number.isFinite(Date.parse(updatedAt))
+    ) {
+      return response(
+        "Publication event is missing valid identity data.",
+        400,
+      );
+    }
+
+    const title =
+      typeof record.title === "string"
+        ? record.title.trim().slice(0, 300)
+        : "";
+
+    if (!title) {
+      return response(
+        "Publication title is invalid.",
+        400,
+      );
+    }
 
     const summary = (
       typeof record.abstract === "string"
@@ -309,48 +762,89 @@ Deno.serve(async (req: Request) => {
           : ""
     ).trim().slice(0, 700);
 
-    const page = payload.table === "knowledge_articles"
-      ? "knowledge.html"
-      : "publications.html";
+    const page =
+      table === "knowledge_articles"
+        ? "knowledge.html"
+        : "publications.html";
 
     const link = `${SITE_URL}${page}`;
 
-    const subscribers = await getConfirmedSubscribers();
+    // Stable event identity for identical webhook replays.
+    const eventKey = await createEventKey(
+      table,
+      recordId,
+      updatedAt,
+    );
 
-    let sent = 0;
-    let failed = 0;
+    // Get confirmed subscriber IDs.
+    const subscriberIds =
+      await getConfirmedSubscriberIds();
 
-    // Preserve sequential delivery and isolate individual delivery failures.
-    for (const subscriber of subscribers) {
-      try {
-        await sendEmail(subscriber.email, title, summary, link);
-        sent++;
-      } catch (error) {
-        failed++;
-        console.warn(
-          "A publication notification email failed:",
-          String(error),
-        );
-      }
-    }
+    // Create the event once. On a replay, the database
+    // returns false, but outstanding deliveries are still
+    // processed below.
+    const eventCreated = await prepareEvent(
+      eventKey,
+      table,
+      recordId,
+      title,
+      summary,
+      link,
+      subscriberIds,
+    );
 
-    // Do not log subscriber addresses or other subscriber personal data.
+    // Process pending and retryable delivery records.
+    const result = await processDeliveries(
+      eventKey,
+      title,
+      summary,
+      link,
+    );
+
     console.log(JSON.stringify({
       event: "publication_notification_processed",
-      table: payload.table,
-      sent,
-      failed,
+      table,
+      event_created: eventCreated,
+      sent: result.sent,
+      failed: result.failed,
+      batches: result.batches,
+      processing_limit_reached: result.limitReached,
     }));
 
+    if (result.limitReached || result.failed > 0) {
+      return response(
+        "Notification processing stopped with deliveries potentially remaining.",
+        202,
+        {
+          sent: result.sent,
+          failed: result.failed,
+          retry_required: true,
+        },
+      );
+    }
+
     return response(
-      `Processed publication event. Emails sent: ${sent}; failed: ${failed}.`,
-    );
-  } catch (error) {
-    console.error(
-      "Publication notification processing failed:",
-      String(error),
+      "Publication notification processing completed.",
+      200,
+      {
+        sent: result.sent,
+        failed: result.failed,
+        retry_required: false,
+      },
     );
 
-    return response("Could not process publication notification.", 500);
+  } catch (error) {
+    // Avoid exposing internal details to webhook callers.
+    console.error(
+      "Publication notification processing failed:",
+      error instanceof Error
+        ? error.message
+        : "Unknown internal error.",
+    );
+
+    return response(
+      "Could not process publication notification.",
+      500,
+    );
   }
 });
