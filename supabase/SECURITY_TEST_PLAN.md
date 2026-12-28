@@ -234,3 +234,116 @@ Tagline: SCIENCE · INNOVATION · GLOBAL IMPACT
 11. Confirm that failed deliveries remain available for retry and that maximum-attempt limits are respected.
 
 12. Confirm that notification logs do not expose subscriber email addresses or secrets.
+## Scheduled Publication Notification Retry Security Tests
+
+### A. HMAC authentication
+
+1. Send a POST request without authentication headers.
+
+   Expected:
+   - HTTP 401.
+   - No delivery is claimed.
+   - No email is sent.
+
+2. Send a request with an incorrect signature.
+
+   Expected:
+   - HTTP 401.
+   - No delivery is claimed.
+
+3. Send a request with a modified timestamp.
+
+   Expected:
+   - HTTP 401.
+   - No delivery is claimed.
+
+4. Send a request with an expired timestamp.
+
+   Expected:
+   - HTTP 401.
+   - No delivery is claimed.
+
+5. Send a correctly signed request with a valid timestamp.
+
+   Expected:
+   - Authentication succeeds.
+   - The worker processes eligible retry events.
+
+6. Confirm that the reusable HMAC secret never appears in
+   the scheduled HTTP headers or pg_net request queue.
+
+7. Confirm that the signature is generated and verified using
+   the same timestamp representation and HMAC-SHA256 algorithm.
+
+8. Confirm that the worker rejects non-POST requests.
+
+### B. Scheduler security
+
+1. Confirm that the dedicated worker secret exists in Vault
+   before scheduling.
+
+2. Confirm that a missing or short Vault secret causes the
+   scheduling migration to fail closed.
+
+3. Confirm that the scheduler uses the stable job name:
+   voc-publication-notification-retry.
+
+4. Confirm that the schedule runs every five minutes.
+
+5. Confirm that the scheduled command retrieves the secret
+   from Vault at execution time.
+
+6. Confirm that no reusable secret or service-role key is
+   embedded in the migration or scheduled HTTP headers.
+
+7. Confirm that pg_net receives only the timestamp,
+   HMAC signature, URL, and ordinary request body.
+
+8. Review access to pg_net request queues and logs.
+
+### C. Worker reliability
+
+1. Confirm that no more than five deliveries are claimed
+   in one batch.
+
+2. Confirm that the worker does not begin another event
+   when its remaining runtime budget is insufficient.
+
+3. Simulate an email provider failure.
+
+   Expected:
+   - The delivery is marked failed when possible.
+   - The delivery remains eligible for a later retry.
+
+4. Simulate a database completion failure after a successful
+   email provider response.
+
+   Expected:
+   - The delivery remains recoverable after lease expiry.
+   - Duplicate delivery risk is documented.
+
+5. Confirm that expired leases can be reclaimed.
+
+6. Confirm that stale worker attempts cannot complete or
+   overwrite a newer attempt.
+
+7. Confirm that the maximum attempt limit is respected.
+
+8. Confirm that both publications and Knowledge Hub events
+   are processed.
+
+9. Confirm that logs contain no subscriber email addresses,
+   HMAC secrets, signatures, or provider credentials.
+
+### D. Production approval gates
+
+- [ ] HMAC worker source reviewed.
+- [ ] Scheduler migration reviewed.
+- [ ] HMAC interoperability test passed.
+- [ ] Timestamp expiry test passed.
+- [ ] Vault secret availability verified.
+- [ ] pg_cron job configuration reviewed.
+- [ ] pg_net queue permissions reviewed.
+- [ ] Retry and lease recovery tests passed.
+- [ ] No production migration or deployment performed
+      without explicit approval.
