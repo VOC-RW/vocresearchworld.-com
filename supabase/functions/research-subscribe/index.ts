@@ -1,4 +1,3 @@
-
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 
 const SUPABASE_URL = (
@@ -34,6 +33,7 @@ const SENDER_NAME =
   "VOC Research World";
 
 const MAX_BODY_SIZE = 10_000;
+const NETWORK_TIMEOUT_MS = 20_000;
 
 const ALLOWED_ORIGINS = new Set([
   "https://voc-research-world.runs-at.dev",
@@ -312,6 +312,7 @@ async function rest(
 ): Promise<Response> {
   return await fetch(`${SUPABASE_URL}/rest/v1/${path}`, {
     ...options,
+    signal: AbortSignal.timeout(NETWORK_TIMEOUT_MS),
     headers: {
       apikey: SERVICE_KEY,
       Authorization: `Bearer ${SERVICE_KEY}`,
@@ -328,6 +329,7 @@ async function brevo(
 ): Promise<Response> {
   return await fetch(`https://api.brevo.com/v3/${path}`, {
     method,
+    signal: AbortSignal.timeout(NETWORK_TIMEOUT_MS),
     headers: {
       "api-key": BREVO_API_KEY,
       accept: "application/json",
@@ -345,12 +347,9 @@ async function registerBrevoContact(email: string): Promise<void> {
   });
 
   if (!response.ok) {
-    const providerMessage = await response.text().catch(() => "");
-
     console.error(
-      "Brevo contact registration failed:",
+      "Brevo contact registration failed. HTTP status:",
       response.status,
-      providerMessage.slice(0, 500),
     );
 
     throw new Error(
@@ -671,7 +670,7 @@ async function handleTokenPost(request: Request): Promise<Response> {
     try {
       await sendWelcomeEmail(subscriber.email);
     } catch (error) {
-      console.error("Welcome email delivery failed:", String(error));
+      console.error("Welcome email delivery failed.");
 
       return htmlResponse(
         "Subscription confirmed",
@@ -849,7 +848,7 @@ async function handlePost(
       await releaseConfirmation(claimedEmail, token, claimedAt);
     } catch (releaseError) {
       console.error("Failed to release subscription email claim.");
-      console.error(String(releaseError));
+      // Do not log raw provider or network error details.
     }
 
     return jsonResponse(genericResponse, 200, origin);
@@ -905,10 +904,7 @@ Deno.serve(async (request: Request): Promise<Response> => {
       origin,
     );
   } catch (error) {
-    console.error(
-      "Research subscription request failed:",
-      String(error),
-    );
+    console.error("Research subscription request failed.");
 
     return jsonResponse(
       { error: "The subscription service is temporarily unavailable." },
