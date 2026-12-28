@@ -43,10 +43,10 @@ BEGIN
   ON CONFLICT (email) DO NOTHING;
 
   -- Lock the subscriber row to prevent concurrent claims.
-  SELECT *
+    SELECT rs.*
   INTO v_row
-  FROM public.research_subscribers
-  WHERE email = v_email
+  FROM public.research_subscribers AS rs
+  WHERE rs.email = v_email
   FOR UPDATE;
 
   IF NOT FOUND THEN
