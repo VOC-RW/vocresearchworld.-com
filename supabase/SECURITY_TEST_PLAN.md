@@ -96,129 +96,144 @@ Important: Passing this checklist in a test environment does not authorise produ
 Project: VOC Research World
 Tagline: SCIENCE · INNOVATION · GLOBAL IMPACT
 
-## Site Visit Duplicate Prevention Tests
+---
 
-1. Confirm all historical site_visits records remain unchanged.
+Site Visit Duplicate Prevention Tests
 
-2. Submit the same session_key and page_path with
-   publication_id = NULL twice.
+1. Confirm all historical "site_visits" records remain unchanged.
 
+2. Submit the same "session_key" and "page_path" with "publication_id = NULL" twice.
+   
    Expected:
+   
    - First request returns true.
    - Second request returns false.
    - Only one new record is created.
 
-3. Submit the same session_key, page_path and
-   publication_id twice.
-
+3. Submit the same "session_key", "page_path" and "publication_id" twice.
+   
    Expected:
+   
    - First request returns true.
    - Second request returns false.
 
-4. Submit simultaneous requests for the same
-   session_key, page_path and publication_id = NULL.
-
+4. Submit simultaneous requests for the same "session_key", "page_path" and "publication_id = NULL".
+   
    Expected:
+   
    - Only one new record is created.
 
 5. Submit requests with different session keys.
-
+   
    Expected:
+   
    - Independent visits are recorded.
 
-6. Confirm publication views increase only for a
-   newly inserted publication visit.
+6. Confirm publication views increase only for a newly inserted publication visit.
 
 7. Confirm anonymous visitor tracking still works.
 
 8. Confirm unauthorised direct table access remains denied.
 
-   ## Confirmation and Unsubscribe Scanner Protection
+Confirmation and Unsubscribe Scanner Protection
 
 1. Open a valid confirmation link using GET.
-
+   
    Expected:
+   
    - A confirmation page is displayed.
    - Subscriber status remains pending.
    - Brevo is not called.
    - No welcome email is sent.
 
 2. Submit the confirmation form using POST.
-
+   
    Expected:
+   
    - Token is validated again.
    - Brevo contact is registered.
    - Subscriber status changes to confirmed.
    - Welcome email is sent only once.
 
 3. Open a valid unsubscribe link using GET.
-
+   
    Expected:
+   
    - An unsubscribe confirmation page is displayed.
    - Subscriber status remains unchanged.
 
 4. Submit the unsubscribe form using POST.
-
+   
    Expected:
+   
    - Token is validated again.
    - Subscriber status changes to unsubscribed.
 
 5. Submit an invalid or expired token.
-
+   
    Expected:
+   
    - Request is rejected.
    - No subscriber record is modified.
 
 6. Open an already-used confirmation link.
-
+   
    Expected:
+   
    - An already-confirmed message is displayed.
    - No duplicate welcome email is sent.
 
 7. Open an already-used unsubscribe link.
-
+   
    Expected:
+   
    - An already-unsubscribed message is displayed.
    - No additional update is performed.
 
-## Publication Notification Replay and Delivery Tests
+Publication Notification Replay and Delivery Tests
 
 1. Submit a valid publication webhook.
-
+   
    Expected:
+   
    - One event record is created.
    - One delivery record is created per confirmed subscriber.
    - Unconfirmed subscribers are excluded.
 
 2. Submit the identical webhook again.
-
+   
    Expected:
+   
    - No duplicate event is created.
    - No duplicate recipient records are created.
    - Already-sent recipients are not sent another email.
 
 3. Submit two identical webhooks concurrently.
-
+   
    Expected:
+   
    - Only one event is created.
    - A recipient cannot be claimed by two workers simultaneously.
 
 4. Simulate a failed Brevo delivery.
-
+   
    Expected:
+   
    - The delivery is marked failed.
    - The attempt count is recorded.
    - The recipient can be retried.
 
 5. Simulate a worker interruption after claiming a delivery.
-
+   
    Expected:
+   
    - The delivery remains sending until its lease expires.
    - An expired lease can be reclaimed.
 
 6. Complete a successful delivery.
-
+   
    Expected:
+   
    - Its status becomes sent.
    - Its sent timestamp is recorded.
    - It cannot be claimed again.
@@ -234,108 +249,114 @@ Tagline: SCIENCE · INNOVATION · GLOBAL IMPACT
 11. Confirm that failed deliveries remain available for retry and that maximum-attempt limits are respected.
 
 12. Confirm that notification logs do not expose subscriber email addresses or secrets.
-## Scheduled Publication Notification Retry Security Tests
 
-### A. HMAC authentication
+Scheduled Publication Notification Retry Security Tests
+
+A. HMAC authentication
 
 1. Send a POST request without authentication headers.
-
+   
    Expected:
+   
    - HTTP 401.
    - No delivery is claimed.
    - No email is sent.
 
 2. Send a request with an incorrect signature.
-
+   
    Expected:
+   
    - HTTP 401.
    - No delivery is claimed.
 
 3. Send a request with a modified timestamp.
-
+   
    Expected:
+   
    - HTTP 401.
    - No delivery is claimed.
 
 4. Send a request with an expired timestamp.
-
+   
    Expected:
+   
    - HTTP 401.
    - No delivery is claimed.
 
 5. Send a correctly signed request with a valid timestamp.
-
+   
    Expected:
+   
    - Authentication succeeds.
    - The worker processes eligible retry events.
 
-6. Confirm that the reusable HMAC secret never appears in
-   the scheduled HTTP headers or pg_net request queue.
+6. Confirm that the reusable HMAC secret never appears in the scheduled HTTP headers or pg_net request queue.
 
-7. Confirm that the signature is generated and verified using
-   the same timestamp representation and HMAC-SHA256 algorithm.
+7. Confirm that the signature is generated and verified using the same timestamp representation and HMAC-SHA256 algorithm.
 
 8. Confirm that the worker rejects non-POST requests.
 
-### B. Scheduler security
+9. Replay a previously valid signed request within its timestamp validity window.
+   
+   Expected:
+   
+   - Authentication may succeed.
+   - Already-sent deliveries are not sent again.
+   - Concurrent delivery claims remain protected.
 
-1. Confirm that the dedicated worker secret exists in Vault
-   before scheduling.
+B. Scheduler security
 
-2. Confirm that a missing or short Vault secret causes the
-   scheduling migration to fail closed.
+1. Confirm that the dedicated worker secret exists in Vault before scheduling.
+
+2. Confirm that a missing or short Vault secret causes the scheduling migration to fail closed.
 
 3. Confirm that the scheduler uses the stable job name:
-   voc-publication-notification-retry.
+   
+   "voc-publication-notification-retry"
 
 4. Confirm that the schedule runs every five minutes.
 
-5. Confirm that the scheduled command retrieves the secret
-   from Vault at execution time.
+5. Confirm that the scheduled command retrieves the secret from Vault at execution time.
 
-6. Confirm that no reusable secret or service-role key is
-   embedded in the migration or scheduled HTTP headers.
+6. Confirm that no reusable secret or service-role key is embedded in the migration or scheduled HTTP headers.
 
-7. Confirm that pg_net receives only the timestamp,
-   HMAC signature, URL, and ordinary request body.
+7. Confirm that pg_net receives only the timestamp, HMAC signature, URL, and ordinary request body.
 
 8. Review access to pg_net request queues and logs.
 
-### C. Worker reliability
+9. Confirm pg_cron is installed in "pg_catalog" and that the "postgres" role has the required cron schema access.
 
-1. Confirm that no more than five deliveries are claimed
-   in one batch.
+C. Worker reliability
 
-2. Confirm that the worker does not begin another event
-   when its remaining runtime budget is insufficient.
+1. Confirm that no more than five deliveries are claimed in one batch.
+
+2. Confirm that the worker does not begin another event when its remaining runtime budget is insufficient.
 
 3. Simulate an email provider failure.
-
+   
    Expected:
+   
    - The delivery is marked failed when possible.
    - The delivery remains eligible for a later retry.
 
-4. Simulate a database completion failure after a successful
-   email provider response.
-
+4. Simulate a database completion failure after a successful email provider response.
+   
    Expected:
+   
    - The delivery remains recoverable after lease expiry.
    - Duplicate delivery risk is documented.
 
 5. Confirm that expired leases can be reclaimed.
 
-6. Confirm that stale worker attempts cannot complete or
-   overwrite a newer attempt.
+6. Confirm that stale worker attempts cannot complete or overwrite a newer attempt.
 
 7. Confirm that the maximum attempt limit is respected.
 
-8. Confirm that both publications and Knowledge Hub events
-   are processed.
+8. Confirm that both publications and Knowledge Hub events are processed.
 
-9. Confirm that logs contain no subscriber email addresses,
-   HMAC secrets, signatures, or provider credentials.
+9. Confirm that logs contain no subscriber email addresses, HMAC secrets, signatures, or provider credentials.
 
-### D. Production approval gates
+D. Production approval gates
 
 - [ ] HMAC worker source reviewed.
 - [ ] Scheduler migration reviewed.
@@ -345,15 +366,4 @@ Tagline: SCIENCE · INNOVATION · GLOBAL IMPACT
 - [ ] pg_cron job configuration reviewed.
 - [ ] pg_net queue permissions reviewed.
 - [ ] Retry and lease recovery tests passed.
-- [ ] No production migration or deployment performed
-      without explicit approval.
-9. Replay a previously valid signed request within its
-   timestamp validity window.
-
-   Expected:
-   - Authentication may succeed.
-   - Already-sent deliveries are not sent again.
-   - Concurrent delivery claims remain protected.
-
-10. Confirm pg_cron is installed in pg_catalog and that
-    the postgres role has the required cron schema access.
+- [ ] No production migration or deployment performed without explicit approval.
