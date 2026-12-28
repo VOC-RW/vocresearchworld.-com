@@ -1,4 +1,3 @@
-
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
@@ -17,9 +16,9 @@ const MAX_ATTEMPTS = 5;
 const EMAIL_TIMEOUT_MS = 20000;
 const RPC_TIMEOUT_MS = 20000;
 
-// Leave enough time for a complete claim/send/status cycle.
 const WORKER_BUDGET_MS = 110000;
 const MIN_EVENT_BUDGET_MS = 85000;
+const MAX_CLOCK_SKEW_SECONDS = 300;
 
 type RetryEvent = {
   event_key: string;
@@ -51,23 +50,88 @@ function jsonResponse(
 }
 
 function constantTimeEqual(
-  expected: string,
-  supplied: string,
+  expected: Uint8Array,
+  supplied: Uint8Array,
 ): boolean {
-  const encoder = new TextEncoder();
-  const a = encoder.encode(expected);
-  const b = encoder.encode(supplied);
+  if (expected.length !== supplied.length) return false;
 
-  if (b.length > 512) return false;
+  let difference = 0;
 
-  let difference = a.length ^ b.length;
-  const length = Math.max(a.length, b.length);
-
-  for (let i = 0; i < length; i++) {
-    difference |= (a[i] ?? 0) ^ (b[i] ?? 0);
+  for (let i = 0; i < expected.length; i++) {
+    difference |= expected[i] ^ supplied[i];
   }
 
   return difference === 0;
+}
+
+function hexToBytes(value: string): Uint8Array | null {
+  if (!/^[0-9a-f]{64}$/.test(value)) return null;
+
+  const result = new Uint8Array(32);
+
+  for (let i = 0; i < 32; i++) {
+    result[i] = parseInt(value.slice(i * 2, i * 2 + 2), 16);
+  }
+
+  return result;
+}
+
+async function verifyRequestSignature(
+  timestamp: string,
+  suppliedSignature: string,
+): Promise<boolean> {
+  if (
+    !RETRY_SECRET ||
+    RETRY_SECRET.length < 32 ||
+    !/^[0-9]{10}$/.test(timestamp)
+  ) {
+    return false;
+  }
+
+  const suppliedTimestamp = Number(timestamp);
+
+  if (!Number.isSafeInteger(suppliedTimestamp)) {
+    return false;
+  }
+
+  const currentTimestamp = Math.floor(Date.now() / 1000);
+
+  if (
+    Math.abs(currentTimestamp - suppliedTimestamp) >
+    MAX_CLOCK_SKEW_SECONDS
+  ) {
+    return false;
+  }
+
+  const suppliedBytes = hexToBytes(suppliedSignature);
+
+  if (!suppliedBytes) return false;
+
+  const encoder = new TextEncoder();
+
+  const key = await crypto.subtle.importKey(
+    "raw",
+    encoder.encode(RETRY_SECRET),
+    {
+      name: "HMAC",
+      hash: "SHA-256",
+    },
+    false,
+    ["sign"],
+  );
+
+  const expectedSignature = new Uint8Array(
+    await crypto.subtle.sign(
+      "HMAC",
+      key,
+      encoder.encode(timestamp),
+    ),
+  );
+
+  return constantTimeEqual(
+    expectedSignature,
+    suppliedBytes,
+  );
 }
 
 function escapeHtml(value: string): string {
@@ -306,7 +370,6 @@ async function processEvent(
             ? "failed" as const
             : "stale" as const;
         } catch {
-          // The lease will permit recovery after expiration.
           return "unrecorded" as const;
         }
       }
@@ -334,16 +397,30 @@ Deno.serve(async (req: Request) => {
     !SUPABASE_URL ||
     !SERVICE_KEY ||
     !BREVO_API_KEY ||
-    !RETRY_SECRET
+    !RETRY_SECRET ||
+    RETRY_SECRET.length < 32
   ) {
     console.error("Retry worker configuration is incomplete.");
     return jsonResponse("Service configuration unavailable.", 503);
   }
 
-  const suppliedSecret =
-    req.headers.get("x-voc-retry-secret") ?? "";
+  const timestamp =
+    req.headers.get("x-voc-retry-timestamp") ?? "";
 
-  if (!constantTimeEqual(RETRY_SECRET, suppliedSecret)) {
+  const signature =
+    req.headers.get("x-voc-retry-signature") ?? "";
+
+  try {
+    const authenticated = await verifyRequestSignature(
+      timestamp,
+      signature,
+    );
+
+    if (!authenticated) {
+      return jsonResponse("Unauthorized.", 401);
+    }
+  } catch {
+    console.error("Retry worker authentication failed.");
     return jsonResponse("Unauthorized.", 401);
   }
 
@@ -371,7 +448,6 @@ Deno.serve(async (req: Request) => {
     let stoppedForTime = false;
 
     for (const event of events) {
-      // Do not claim another batch unless sufficient time remains.
       if (
         deadline - performance.now() <
         MIN_EVENT_BUDGET_MS
