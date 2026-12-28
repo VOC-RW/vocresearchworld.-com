@@ -212,7 +212,7 @@ async function rest(
   path: string,
   options: RequestInit = {},
 ): Promise<Response> {
-  const response = await fetch(`${SUPABASE_URL}/rest/v1/${path}`, {
+  return await fetch(`${SUPABASE_URL}/rest/v1/${path}`, {
     ...options,
     headers: {
       apikey: SERVICE_KEY,
@@ -221,8 +221,6 @@ async function rest(
       ...(options.headers || {}),
     },
   });
-
-  return response;
 }
 
 async function brevo(
@@ -239,6 +237,27 @@ async function brevo(
     },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
+}
+
+async function registerBrevoContact(email: string): Promise<void> {
+  const response = await brevo("contacts", "POST", {
+    email,
+    listIds: [BREVO_LIST_ID],
+    updateEnabled: true,
+  });
+
+  if (!response.ok) {
+    const providerMessage = await response.text().catch(() => "");
+    console.error(
+      "Brevo contact registration failed:",
+      response.status,
+      providerMessage.slice(0, 500),
+    );
+
+    throw new Error(
+      `Brevo contact registration failed (${response.status}).`,
+    );
+  }
 }
 
 async function sendConfirmationEmail(
@@ -402,8 +421,7 @@ async function handleGet(request: Request): Promise<Response> {
       );
     }
 
-    // This GET-based unsubscribe is retained for compatibility.
-    // Email security scanners may follow links automatically.
+    // Retained for compatibility. Email security scanners may follow GET links.
     const result = await rest(
       `research_subscribers?id=eq.${encodeURIComponent(subscriber.id)}&confirmation_token=eq.${encodeURIComponent(token)}`,
       {
@@ -440,6 +458,14 @@ async function handleGet(request: Request): Promise<Response> {
     );
   }
 
+  /*
+   * IMPORTANT:
+   * Register/update the contact in Brevo BEFORE marking the database row
+   * as confirmed. If Brevo fails, the database remains pending and the
+   * user can retry the confirmation link.
+   */
+  await registerBrevoContact(subscriber.email);
+
   const update = await rest(
     `research_subscribers?id=eq.${encodeURIComponent(subscriber.id)}&status=eq.pending&confirmation_token=eq.${encodeURIComponent(token)}`,
     {
@@ -459,26 +485,16 @@ async function handleGet(request: Request): Promise<Response> {
   const updatedRows: Subscriber[] = await update.json();
 
   if (updatedRows.length > 0) {
+    // Only the request that changed pending -> confirmed sends the welcome email.
     try {
-      const contact = await brevo("contacts", "POST", {
-        email: subscriber.email,
-        listIds: [BREVO_LIST_ID],
-        updateEnabled: true,
-      });
-
-      // Brevo may report an existing contact as a conflict.
-      // A contact conflict is acceptable if it already exists.
-      if (!contact.ok && contact.status !== 400 && contact.status !== 409) {
-        throw new Error(`Brevo contact update failed (${contact.status}).`);
-      }
-
       await sendWelcomeEmail(subscriber.email);
     } catch (error) {
-      console.error("Post-confirmation processing failed:", String(error));
+      // Confirmation is already valid. Do not undo it because a welcome email failed.
+      console.error("Welcome email delivery failed:", String(error));
 
       return htmlResponse(
         "Subscription confirmed",
-        "Your email address is confirmed. Some welcome services could not be completed; your subscription remains active.",
+        "Your email address is confirmed. Your subscription is active, but the welcome email could not be delivered.",
       );
     }
 
@@ -488,7 +504,10 @@ async function handleGet(request: Request): Promise<Response> {
     );
   }
 
-  // Re-read status if another request completed confirmation first.
+  /*
+   * Another request may have completed confirmation concurrently.
+   * Re-read the status so we do not send a second welcome email.
+   */
   const latest = await rest(
     `research_subscribers?select=status&id=eq.${encodeURIComponent(subscriber.id)}&limit=1`,
   );
