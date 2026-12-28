@@ -1,3 +1,4 @@
+
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
@@ -12,7 +13,7 @@ const SENDER_NAME = "VOC Research World";
 const PAGE_SIZE = 500;
 const MAX_PAYLOAD_BYTES = 1_000_000;
 
-function response(message: string, status = 200) {
+function response(message: string, status = 200): Response {
   return new Response(JSON.stringify({ message }), {
     status,
     headers: {
@@ -22,7 +23,7 @@ function response(message: string, status = 200) {
   });
 }
 
-// Compare the supplied webhook secret without an early character mismatch exit.
+// Compare secrets without returning early on a character mismatch.
 function constantTimeEqual(expected: string, supplied: string): boolean {
   const encoder = new TextEncoder();
   const a = encoder.encode(expected);
@@ -50,6 +51,52 @@ function escapeHtml(value: string): string {
   })[character]!);
 }
 
+// Enforce the body limit against bytes actually received.
+// Content-Length is checked separately but is never trusted as the only limit.
+async function readBoundedBody(
+  request: Request,
+  maximumBytes: number,
+): Promise<string> {
+  const reader = request.body?.getReader();
+
+  if (!reader) {
+    throw new Error("Request body is missing.");
+  }
+
+  const chunks: Uint8Array[] = [];
+  let totalBytes = 0;
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+
+      if (done) break;
+      if (!value) continue;
+
+      totalBytes += value.byteLength;
+
+      if (totalBytes > maximumBytes) {
+        await reader.cancel("Request body exceeds the allowed size.");
+        throw new Error("PAYLOAD_TOO_LARGE");
+      }
+
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+
+  const body = new Uint8Array(totalBytes);
+  let offset = 0;
+
+  for (const chunk of chunks) {
+    body.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+
+  return new TextDecoder("utf-8", { fatal: true }).decode(body);
+}
+
 async function getConfirmedSubscribers(): Promise<{ email: string }[]> {
   const subscribers: { email: string }[] = [];
 
@@ -71,7 +118,7 @@ async function getConfirmedSubscribers(): Promise<{ email: string }[]> {
       throw new Error(`Subscriber lookup failed (${result.status}).`);
     }
 
-    const page = await result.json();
+    const page: unknown = await result.json();
 
     if (!Array.isArray(page)) {
       throw new Error("Subscriber lookup returned an invalid response.");
@@ -173,33 +220,77 @@ Deno.serve(async (req: Request) => {
     return response("Unauthorized.", 401);
   }
 
-  const contentLength = Number(req.headers.get("content-length") ?? "0");
+  // Reject an obviously oversized request before reading its body.
+  const contentLengthHeader = req.headers.get("content-length");
 
-  if (contentLength > MAX_PAYLOAD_BYTES) {
-    return response("Payload too large.", 413);
+  if (contentLengthHeader !== null) {
+    const contentLength = Number(contentLengthHeader);
+
+    if (
+      !Number.isFinite(contentLength) ||
+      contentLength < 0 ||
+      contentLength > MAX_PAYLOAD_BYTES
+    ) {
+      return response("Payload too large or invalid.", 413);
+    }
   }
 
   try {
-    const payload = await req.json();
+    let rawBody: string;
+
+    try {
+      rawBody = await readBoundedBody(req, MAX_PAYLOAD_BYTES);
+    } catch (error) {
+      if (error instanceof Error && error.message === "PAYLOAD_TOO_LARGE") {
+        return response("Payload too large.", 413);
+      }
+
+      throw error;
+    }
+
+    let parsed: unknown;
+
+    try {
+      parsed = JSON.parse(rawBody);
+    } catch {
+      return response("Invalid JSON payload.", 400);
+    }
 
     if (
-      !payload ||
-      typeof payload !== "object" ||
+      !parsed ||
+      typeof parsed !== "object" ||
+      Array.isArray(parsed)
+    ) {
+      return response("Invalid event payload.", 400);
+    }
+
+    const payload = parsed as Record<string, unknown>;
+
+    if (
       payload.schema !== "public" ||
-      !["publications", "knowledge_articles"].includes(payload.table) ||
+      !["publications", "knowledge_articles"].includes(
+        String(payload.table),
+      ) ||
       !payload.record ||
-      typeof payload.record !== "object"
+      typeof payload.record !== "object" ||
+      Array.isArray(payload.record)
     ) {
       return response("Ignored unsupported event.");
     }
 
-    const record = payload.record;
-    const oldRecord = payload.old_record;
+    const record = payload.record as Record<string, unknown>;
+
+    const oldRecord =
+      payload.old_record &&
+      typeof payload.old_record === "object" &&
+      !Array.isArray(payload.old_record)
+        ? payload.old_record as Record<string, unknown>
+        : null;
 
     // Notify only when a record enters the published state.
     if (
       record.status !== "published" ||
-      (oldRecord && oldRecord.status === "published")
+      oldRecord?.status === "published"
     ) {
       return response("No new publication transition; ignored.");
     }
@@ -236,7 +327,10 @@ Deno.serve(async (req: Request) => {
         sent++;
       } catch (error) {
         failed++;
-        console.warn("A publication notification email failed:", String(error));
+        console.warn(
+          "A publication notification email failed:",
+          String(error),
+        );
       }
     }
 
