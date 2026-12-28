@@ -1,11 +1,10 @@
+
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
-const SERVICE_KEY =
-  Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
+const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
 const BREVO_API_KEY = Deno.env.get("BREVO_API_KEY") ?? "";
-const RETRY_SECRET =
-  Deno.env.get("VOC_PUBLICATION_RETRY_SECRET") ?? "";
+const RETRY_SECRET = Deno.env.get("VOC_PUBLICATION_RETRY_SECRET") ?? "";
 
 const SENDER_EMAIL = "aolaniyan59@gmail.com";
 const SENDER_NAME = "VOC Research World";
@@ -17,6 +16,10 @@ const MAX_ATTEMPTS = 5;
 
 const EMAIL_TIMEOUT_MS = 20000;
 const RPC_TIMEOUT_MS = 20000;
+
+// Leave enough time for a complete claim/send/status cycle.
+const WORKER_BUDGET_MS = 110000;
+const MIN_EVENT_BUDGET_MS = 85000;
 
 type RetryEvent = {
   event_key: string;
@@ -38,21 +41,14 @@ function jsonResponse(
   status = 200,
   extra: Record<string, unknown> = {},
 ): Response {
-  return new Response(
-    JSON.stringify({ message, ...extra }),
-    {
-      status,
-      headers: {
-        "Content-Type": "application/json",
-        "Cache-Control": "no-store",
-      },
+  return new Response(JSON.stringify({ message, ...extra }), {
+    status,
+    headers: {
+      "Content-Type": "application/json",
+      "Cache-Control": "no-store",
     },
-  );
+  });
 }
-
-// ============================================================
-// 1. CONSTANT-TIME SECRET COMPARISON
-// ============================================================
 
 function constantTimeEqual(
   expected: string,
@@ -74,10 +70,6 @@ function constantTimeEqual(
   return difference === 0;
 }
 
-// ============================================================
-// 2. HTML ESCAPING
-// ============================================================
-
 function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, (character) => ({
     "&": "&amp;",
@@ -88,10 +80,6 @@ function escapeHtml(value: string): string {
   })[character]!);
 }
 
-// ============================================================
-// 3. SUPABASE RPC
-// ============================================================
-
 async function callRpc<T>(
   functionName: string,
   parameters: Record<string, unknown>,
@@ -101,7 +89,7 @@ async function callRpc<T>(
     SUPABASE_URL,
   );
 
-  const result = await fetch(url, {
+  const response = await fetch(url, {
     method: "POST",
     headers: {
       apikey: SERVICE_KEY,
@@ -113,26 +101,20 @@ async function callRpc<T>(
     signal: AbortSignal.timeout(RPC_TIMEOUT_MS),
   });
 
-  if (!result.ok) {
+  if (!response.ok) {
     throw new Error(
-      `Database operation failed (${result.status}).`,
+      `Database operation failed (${response.status}).`,
     );
   }
 
-  const raw = await result.text();
+  const raw = await response.text();
 
   try {
     return JSON.parse(raw) as T;
   } catch {
-    throw new Error(
-      "Database returned an invalid response.",
-    );
+    throw new Error("Database returned an invalid response.");
   }
 }
-
-// ============================================================
-// 4. FETCH RETRYABLE EVENTS
-// ============================================================
 
 async function getRetryableEvents(): Promise<RetryEvent[]> {
   const result = await callRpc<RetryEvent[]>(
@@ -144,17 +126,11 @@ async function getRetryableEvents(): Promise<RetryEvent[]> {
   );
 
   if (!Array.isArray(result)) {
-    throw new Error(
-      "Retry event lookup returned an invalid response.",
-    );
+    throw new Error("Invalid retry event response.");
   }
 
   return result;
 }
-
-// ============================================================
-// 5. CLAIM DELIVERY BATCH
-// ============================================================
 
 async function claimDeliveries(
   eventKey: string,
@@ -170,17 +146,11 @@ async function claimDeliveries(
   );
 
   if (!Array.isArray(result)) {
-    throw new Error(
-      "Delivery claim returned an invalid response.",
-    );
+    throw new Error("Invalid delivery claim response.");
   }
 
   return result;
 }
-
-// ============================================================
-// 6. SEND BREVO EMAIL
-// ============================================================
 
 async function sendEmail(
   recipient: string,
@@ -190,21 +160,16 @@ async function sendEmail(
 ): Promise<void> {
   const html = `
     <div style="font-family:Arial,sans-serif;line-height:1.7;color:#142c3d;max-width:640px;margin:auto">
-
       <div style="background:#061827;padding:24px;border-radius:10px 10px 0 0;color:white">
-
         <p style="margin:0;color:#60d2d6;letter-spacing:.12em;font-weight:bold">
           VOC RESEARCH WORLD
         </p>
-
         <h1 style="font-size:24px;margin:12px 0 0">
           New research published
         </h1>
-
       </div>
 
       <div style="padding:24px;border:1px solid #dce7ed;border-top:0;border-radius:0 0 10px 10px">
-
         <p>A new research publication is now available:</p>
 
         <h2 style="font-size:20px;color:#061827">
@@ -214,10 +179,8 @@ async function sendEmail(
         ${summary ? `<p>${escapeHtml(summary)}</p>` : ""}
 
         <p style="margin:28px 0">
-          <a
-            href="${link}"
-            style="background:#087fb5;color:white;text-decoration:none;padding:13px 20px;border-radius:6px;display:inline-block;font-weight:bold"
-          >
+          <a href="${link}"
+             style="background:#087fb5;color:white;text-decoration:none;padding:13px 20px;border-radius:6px;display:inline-block;font-weight:bold">
             Read on VOC Research World
           </a>
         </p>
@@ -232,12 +195,11 @@ async function sendEmail(
         <p style="font-size:12px;color:#657987">
           Science · Innovation · Global Impact
         </p>
-
       </div>
     </div>
   `;
 
-  const result = await fetch(
+  const response = await fetch(
     "https://api.brevo.com/v3/smtp/email",
     {
       method: "POST",
@@ -259,16 +221,12 @@ async function sendEmail(
     },
   );
 
-  if (!result.ok) {
+  if (!response.ok) {
     throw new Error(
-      `Email provider rejected the request (${result.status}).`,
+      `Email provider rejected the request (${response.status}).`,
     );
   }
 }
-
-// ============================================================
-// 7. COMPLETE DELIVERY
-// ============================================================
 
 async function completeDelivery(
   eventKey: string,
@@ -284,10 +242,6 @@ async function completeDelivery(
   );
 }
 
-// ============================================================
-// 8. RECORD DELIVERY FAILURE
-// ============================================================
-
 async function failDelivery(
   eventKey: string,
   delivery: Delivery,
@@ -302,10 +256,6 @@ async function failDelivery(
     },
   );
 }
-
-// ============================================================
-// 9. PROCESS ONE EVENT
-// ============================================================
 
 async function processEvent(
   event: RetryEvent,
@@ -344,10 +294,7 @@ async function processEvent(
           delivery,
         );
 
-        return completed
-          ? "sent" as const
-          : "stale" as const;
-
+        return completed ? "sent" as const : "stale" as const;
       } catch {
         try {
           const recorded = await failDelivery(
@@ -358,10 +305,8 @@ async function processEvent(
           return recorded
             ? "failed" as const
             : "stale" as const;
-
         } catch {
-          // The lease will eventually expire and allow
-          // another worker to recover this delivery.
+          // The lease will permit recovery after expiration.
           return "unrecorded" as const;
         }
       }
@@ -370,23 +315,15 @@ async function processEvent(
 
   return {
     sent: results.filter((item) => item === "sent").length,
-
     failed: results.filter(
       (item) =>
         item === "failed" ||
         item === "unrecorded" ||
         item === "invalid",
     ).length,
-
-    stale: results.filter(
-      (item) => item === "stale",
-    ).length,
+    stale: results.filter((item) => item === "stale").length,
   };
 }
-
-// ============================================================
-// 10. MAIN SCHEDULED WORKER
-// ============================================================
 
 Deno.serve(async (req: Request) => {
   if (req.method !== "POST") {
@@ -399,14 +336,8 @@ Deno.serve(async (req: Request) => {
     !BREVO_API_KEY ||
     !RETRY_SECRET
   ) {
-    console.error(
-      "Publication retry worker configuration is incomplete.",
-    );
-
-    return jsonResponse(
-      "Service configuration unavailable.",
-      503,
-    );
+    console.error("Retry worker configuration is incomplete.");
+    return jsonResponse("Service configuration unavailable.", 503);
   }
 
   const suppliedSecret =
@@ -428,6 +359,8 @@ Deno.serve(async (req: Request) => {
     return jsonResponse("Invalid request size.", 413);
   }
 
+  const deadline = performance.now() + WORKER_BUDGET_MS;
+
   try {
     const events = await getRetryableEvents();
 
@@ -435,8 +368,18 @@ Deno.serve(async (req: Request) => {
     let totalFailed = 0;
     let totalStale = 0;
     let processedEvents = 0;
+    let stoppedForTime = false;
 
     for (const event of events) {
+      // Do not claim another batch unless sufficient time remains.
+      if (
+        deadline - performance.now() <
+        MIN_EVENT_BUDGET_MS
+      ) {
+        stoppedForTime = true;
+        break;
+      }
+
       if (
         typeof event.event_key !== "string" ||
         !/^[0-9a-f]{64}$/.test(event.event_key) ||
@@ -445,16 +388,15 @@ Deno.serve(async (req: Request) => {
         ) ||
         typeof event.record_id !== "string" ||
         typeof event.title !== "string" ||
+        event.title.length > 300 ||
         typeof event.summary !== "string" ||
+        event.summary.length > 700 ||
         ![
           "https://voc-research-world.runs-at.dev/publications.html",
           "https://voc-research-world.runs-at.dev/knowledge.html",
         ].includes(event.publication_url)
       ) {
-        console.error(
-          "Invalid retry event record encountered.",
-        );
-
+        console.error("Invalid retry event record encountered.");
         continue;
       }
 
@@ -463,7 +405,6 @@ Deno.serve(async (req: Request) => {
       totalSent += result.sent;
       totalFailed += result.failed;
       totalStale += result.stale;
-
       processedEvents++;
     }
 
@@ -471,6 +412,7 @@ Deno.serve(async (req: Request) => {
       event: "publication_notification_retry_completed",
       events_found: events.length,
       events_processed: processedEvents,
+      stopped_for_time: stoppedForTime,
       sent: totalSent,
       failed: totalFailed,
       stale: totalStale,
@@ -482,12 +424,12 @@ Deno.serve(async (req: Request) => {
       {
         events_found: events.length,
         events_processed: processedEvents,
+        stopped_for_time: stoppedForTime,
         sent: totalSent,
         failed: totalFailed,
         stale: totalStale,
       },
     );
-
   } catch (error) {
     console.error(
       "Publication retry worker failed:",
