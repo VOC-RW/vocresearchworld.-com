@@ -385,7 +385,6 @@ async function processEvent(
         return "invalid" as const;
       }
 
-      // Step 1: Attempt email delivery.
       try {
         await sendEmail(
           delivery.email,
@@ -394,7 +393,6 @@ async function processEvent(
           event.publication_url,
         );
       } catch {
-        // Only a failed email request is recorded as a delivery failure.
         try {
           const recorded = await failDelivery(
             event.event_key,
@@ -409,9 +407,6 @@ async function processEvent(
         }
       }
 
-      // Step 2: Brevo accepted the email.
-      // Record completion separately to avoid incorrectly marking
-      // an already-accepted email as failed.
       try {
         const completed = await completeDelivery(
           event.event_key,
@@ -422,8 +417,6 @@ async function processEvent(
           ? "sent" as const
           : "unrecorded" as const;
       } catch {
-        // Leave the delivery in its current sending state.
-        // Its lease will expire and permit a later retry.
         return "unrecorded" as const;
       }
     }),
@@ -464,7 +457,7 @@ Deno.serve(async (req: Request) => {
     return jsonResponse("Service configuration unavailable.", 503);
   }
 
-  // Reject oversized requests before authentication and nonce consumption.
+  // Enforce the request-size limit before buffering the body.
   const contentLengthHeader =
     req.headers.get("content-length");
 
@@ -483,14 +476,45 @@ Deno.serve(async (req: Request) => {
     }
   }
 
-  // The scheduler sends an empty JSON object.
-  // No other request body is accepted.
+  // Read incrementally so chunked requests cannot bypass
+  // the size limit by omitting Content-Length.
   try {
-    const bodyText = await req.text();
+    const reader = req.body?.getReader();
 
-    if (bodyText.length > 4096) {
-      return jsonResponse("Invalid request size.", 413);
+    if (!reader) {
+      return jsonResponse("Invalid request body.", 400);
     }
+
+    const chunks: Uint8Array[] = [];
+    let totalBytes = 0;
+
+    while (true) {
+      const { done, value } = await reader.read();
+
+      if (done) break;
+
+      totalBytes += value.byteLength;
+
+      if (totalBytes > 4096) {
+        await reader.cancel().catch(() => undefined);
+        return jsonResponse("Invalid request size.", 413);
+      }
+
+      chunks.push(value);
+    }
+
+    const bodyBytes = new Uint8Array(totalBytes);
+    let offset = 0;
+
+    for (const chunk of chunks) {
+      bodyBytes.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+
+    const bodyText = new TextDecoder(
+      "utf-8",
+      { fatal: true },
+    ).decode(bodyBytes);
 
     const body = JSON.parse(bodyText);
 
@@ -534,8 +558,8 @@ Deno.serve(async (req: Request) => {
     return jsonResponse("Unauthorized.", 401);
   }
 
-  // Consume the nonce atomically. A repeated request ID is rejected.
-  // Database errors fail closed: no notification processing proceeds.
+  // Atomically consume the nonce before processing any events.
+  // Database errors fail closed.
   try {
     const nonceConsumed = await consumeRequestNonce(requestId);
 
