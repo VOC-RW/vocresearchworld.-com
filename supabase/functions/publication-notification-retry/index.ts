@@ -507,12 +507,7 @@ Deno.serve(async (req: Request) => {
       },
     );
   } catch (error) {
-    console.error(
-      "Publication retry worker failed:",
-      error instanceof Error
-        ? error.message
-        : "Unknown internal error.",
-    );
+    console.error("Publication retry worker failed.");
 
     return jsonResponse(
       "Scheduled retry could not be completed.",
