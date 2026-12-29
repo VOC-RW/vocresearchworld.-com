@@ -414,17 +414,7 @@ async function processEvent(
     ).length,
   };
 }
-  return {
-    sent: results.filter((item) => item === "sent").length,
-    failed: results.filter(
-      (item) =>
-        item === "failed" ||
-        item === "unrecorded" ||
-        item === "invalid",
-    ).length,
-    stale: results.filter((item) => item === "stale").length,
-  };
-}
+  
 
 Deno.serve(async (req: Request) => {
   if (req.method !== "POST") {
