@@ -1,17 +1,17 @@
+
 -- VOC Research World
--- Timestamped HMAC-SHA256 publication notification scheduler.
+-- Replay-protected publication notification retry scheduler.
 -- REVIEW ONLY: do not execute without explicit approval.
 
 BEGIN;
 
 -- ============================================================
--- 1. INSTALL PG_CRON IN THE SUPABASE-RECOMMENDED SCHEMA
+-- 1. INSTALL PG_CRON
 -- ============================================================
 
 CREATE EXTENSION IF NOT EXISTS pg_cron
 WITH SCHEMA pg_catalog;
 
--- Ensure the postgres scheduler role has the required access.
 GRANT USAGE ON SCHEMA cron TO postgres;
 
 GRANT ALL PRIVILEGES
@@ -55,6 +55,14 @@ BEGIN
       'Required net.http_post function is unavailable';
   END IF;
 
+  IF pg_catalog.to_regprocedure(
+    'public.consume_publication_notification_retry_nonce(uuid)'
+  ) IS NULL
+  THEN
+    RAISE EXCEPTION
+      'Required nonce consumption function is unavailable';
+  END IF;
+
   PERFORM cron.schedule(
     'voc-publication-notification-retry',
     '*/5 * * * *',
@@ -64,7 +72,9 @@ BEGIN
     DECLARE
       v_secret text;
       v_timestamp text;
+      v_request_id text;
       v_signature text;
+      v_signed_payload text;
     BEGIN
 
       SELECT decrypted_secret
@@ -79,6 +89,10 @@ BEGIN
           'Publication retry worker secret unavailable';
       END IF;
 
+      -- Create a fresh request ID for every scheduler invocation.
+      v_request_id :=
+        pg_catalog.gen_random_uuid()::text;
+
       v_timestamp :=
         pg_catalog.floor(
           EXTRACT(
@@ -86,11 +100,27 @@ BEGIN
           )
         )::bigint::text;
 
+      -- Canonical payload must match the Edge Function exactly.
+      v_signed_payload :=
+        'POST'
+        || E'\n'
+        || '/functions/v1/publication-notification-retry'
+        || E'\n'
+        || v_timestamp
+        || E'\n'
+        || v_request_id;
+
       v_signature :=
         pg_catalog.encode(
           extensions.hmac(
-            pg_catalog.convert_to(v_timestamp, 'UTF8'),
-            pg_catalog.convert_to(v_secret, 'UTF8'),
+            pg_catalog.convert_to(
+              v_signed_payload,
+              'UTF8'
+            ),
+            pg_catalog.convert_to(
+              v_secret,
+              'UTF8'
+            ),
             'sha256'
           ),
           'hex'
@@ -105,6 +135,8 @@ BEGIN
           'application/json',
           'x-voc-retry-timestamp',
           v_timestamp,
+          'x-voc-retry-id',
+          v_request_id,
           'x-voc-retry-signature',
           v_signature
         ),
