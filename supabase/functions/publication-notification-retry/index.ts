@@ -1,3 +1,4 @@
+
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
@@ -321,7 +322,6 @@ async function failDelivery(
   );
 }
 
-
 async function processEvent(
   event: RetryEvent,
 ): Promise<{
@@ -414,7 +414,6 @@ async function processEvent(
     ).length,
   };
 }
-  
 
 Deno.serve(async (req: Request) => {
   if (req.method !== "POST") {
@@ -472,6 +471,7 @@ Deno.serve(async (req: Request) => {
     let totalSent = 0;
     let totalFailed = 0;
     let totalStale = 0;
+    let totalUnrecorded = 0;
     let processedEvents = 0;
     let stoppedForTime = false;
 
@@ -509,6 +509,7 @@ Deno.serve(async (req: Request) => {
       totalSent += result.sent;
       totalFailed += result.failed;
       totalStale += result.stale;
+      totalUnrecorded += result.unrecorded;
       processedEvents++;
     }
 
@@ -520,6 +521,7 @@ Deno.serve(async (req: Request) => {
       sent: totalSent,
       failed: totalFailed,
       stale: totalStale,
+      unrecorded: totalUnrecorded,
     }));
 
     return jsonResponse(
@@ -532,9 +534,10 @@ Deno.serve(async (req: Request) => {
         sent: totalSent,
         failed: totalFailed,
         stale: totalStale,
+        unrecorded: totalUnrecorded,
       },
     );
-  } catch (error) {
+  } catch {
     console.error("Publication retry worker failed.");
 
     return jsonResponse(
