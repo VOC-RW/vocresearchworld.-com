@@ -1,3 +1,4 @@
+
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
@@ -19,6 +20,9 @@ const RPC_TIMEOUT_MS = 20000;
 const WORKER_BUDGET_MS = 110000;
 const MIN_EVENT_BUDGET_MS = 85000;
 const MAX_CLOCK_SKEW_SECONDS = 300;
+
+const RETRY_ENDPOINT =
+  "/functions/v1/publication-notification-retry";
 
 type RetryEvent = {
   event_key: string;
@@ -76,14 +80,26 @@ function hexToBytes(value: string): Uint8Array | null {
   return result;
 }
 
+function isValidRequestId(value: string): boolean {
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(
+    value,
+  );
+}
+
 async function verifyRequestSignature(
   timestamp: string,
+  requestId: string,
+  method: string,
+  pathname: string,
   suppliedSignature: string,
 ): Promise<boolean> {
   if (
     !RETRY_SECRET ||
     RETRY_SECRET.length < 32 ||
-    !/^[0-9]{10}$/.test(timestamp)
+    !/^[0-9]{10}$/.test(timestamp) ||
+    !isValidRequestId(requestId) ||
+    method !== "POST" ||
+    pathname !== RETRY_ENDPOINT
   ) {
     return false;
   }
@@ -107,6 +123,13 @@ async function verifyRequestSignature(
 
   if (!suppliedBytes) return false;
 
+  const signedPayload = [
+    method,
+    pathname,
+    timestamp,
+    requestId,
+  ].join("\n");
+
   const encoder = new TextEncoder();
 
   const key = await crypto.subtle.importKey(
@@ -124,7 +147,7 @@ async function verifyRequestSignature(
     await crypto.subtle.sign(
       "HMAC",
       key,
-      encoder.encode(timestamp),
+      encoder.encode(signedPayload),
     ),
   );
 
@@ -178,6 +201,17 @@ async function callRpc<T>(
   } catch {
     throw new Error("Database returned an invalid response.");
   }
+}
+
+async function consumeRequestNonce(
+  requestId: string,
+): Promise<boolean> {
+  return await callRpc<boolean>(
+    "consume_publication_notification_retry_nonce",
+    {
+      p_request_id: requestId,
+    },
+  );
 }
 
 async function getRetryableEvents(): Promise<RetryEvent[]> {
@@ -430,15 +464,65 @@ Deno.serve(async (req: Request) => {
     return jsonResponse("Service configuration unavailable.", 503);
   }
 
+  // Reject oversized requests before authentication and nonce consumption.
+  const contentLengthHeader =
+    req.headers.get("content-length");
+
+  if (contentLengthHeader !== null) {
+    if (!/^[0-9]+$/.test(contentLengthHeader)) {
+      return jsonResponse("Invalid request size.", 413);
+    }
+
+    const contentLength = Number(contentLengthHeader);
+
+    if (
+      !Number.isSafeInteger(contentLength) ||
+      contentLength > 4096
+    ) {
+      return jsonResponse("Invalid request size.", 413);
+    }
+  }
+
+  // The scheduler sends an empty JSON object.
+  // No other request body is accepted.
+  try {
+    const bodyText = await req.text();
+
+    if (bodyText.length > 4096) {
+      return jsonResponse("Invalid request size.", 413);
+    }
+
+    const body = JSON.parse(bodyText);
+
+    if (
+      body === null ||
+      typeof body !== "object" ||
+      Array.isArray(body) ||
+      Object.keys(body).length !== 0
+    ) {
+      return jsonResponse("Invalid request body.", 400);
+    }
+  } catch {
+    return jsonResponse("Invalid request body.", 400);
+  }
+
   const timestamp =
     req.headers.get("x-voc-retry-timestamp") ?? "";
+
+  const requestId =
+    req.headers.get("x-voc-retry-id") ?? "";
 
   const signature =
     req.headers.get("x-voc-retry-signature") ?? "";
 
+  const pathname = new URL(req.url).pathname;
+
   try {
     const authenticated = await verifyRequestSignature(
       timestamp,
+      requestId,
+      req.method,
+      pathname,
       signature,
     );
 
@@ -450,16 +534,17 @@ Deno.serve(async (req: Request) => {
     return jsonResponse("Unauthorized.", 401);
   }
 
-  const contentLength = Number(
-    req.headers.get("content-length") ?? "0",
-  );
+  // Consume the nonce atomically. A repeated request ID is rejected.
+  // Database errors fail closed: no notification processing proceeds.
+  try {
+    const nonceConsumed = await consumeRequestNonce(requestId);
 
-  if (
-    !Number.isFinite(contentLength) ||
-    contentLength < 0 ||
-    contentLength > 4096
-  ) {
-    return jsonResponse("Invalid request size.", 413);
+    if (nonceConsumed !== true) {
+      return jsonResponse("Request already used.", 409);
+    }
+  } catch {
+    console.error("Retry worker nonce verification failed.");
+    return jsonResponse("Authentication service unavailable.", 503);
   }
 
   const deadline = performance.now() + WORKER_BUDGET_MS;
