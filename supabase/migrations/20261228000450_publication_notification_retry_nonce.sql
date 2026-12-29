@@ -18,12 +18,10 @@ COMMENT ON TABLE private.publication_notification_retry_nonces IS
 ALTER TABLE private.publication_notification_retry_nonces
   ENABLE ROW LEVEL SECURITY;
 
+-- Restrict direct access to this table.
 REVOKE ALL ON TABLE
   private.publication_notification_retry_nonces
 FROM PUBLIC, anon, authenticated, service_role;
-
-REVOKE ALL ON SCHEMA private
-FROM PUBLIC, anon, authenticated;
 
 CREATE OR REPLACE FUNCTION
 public.consume_publication_notification_retry_nonce(
@@ -43,12 +41,12 @@ BEGIN
       USING ERRCODE = '22023';
   END IF;
 
-  -- Retain only one day of replay-detection history.
+  -- Remove nonce records older than one day.
   DELETE FROM private.publication_notification_retry_nonces
   WHERE created_at <
     pg_catalog.clock_timestamp() - INTERVAL '1 day';
 
-  -- The primary key makes consumption atomic.
+  -- Insert only once. The primary key prevents duplicate consumption.
   INSERT INTO private.publication_notification_retry_nonces (
     request_id
   )
@@ -63,6 +61,7 @@ BEGIN
 END;
 $function$;
 
+-- Only the service role can execute this RPC.
 REVOKE ALL ON FUNCTION
   public.consume_publication_notification_retry_nonce(uuid)
 FROM PUBLIC, anon, authenticated, service_role;
