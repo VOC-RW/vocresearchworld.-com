@@ -321,17 +321,24 @@ async function failDelivery(
   );
 }
 
+
 async function processEvent(
   event: RetryEvent,
 ): Promise<{
   sent: number;
   failed: number;
   stale: number;
+  unrecorded: number;
 }> {
   const deliveries = await claimDeliveries(event.event_key);
 
   if (deliveries.length === 0) {
-    return { sent: 0, failed: 0, stale: 0 };
+    return {
+      sent: 0,
+      failed: 0,
+      stale: 0,
+      unrecorded: 0,
+    };
   }
 
   const results = await Promise.all(
@@ -345,6 +352,7 @@ async function processEvent(
         return "invalid" as const;
       }
 
+      // Step 1: Attempt email delivery.
       try {
         await sendEmail(
           delivery.email,
@@ -352,14 +360,8 @@ async function processEvent(
           event.summary,
           event.publication_url,
         );
-
-        const completed = await completeDelivery(
-          event.event_key,
-          delivery,
-        );
-
-        return completed ? "sent" as const : "stale" as const;
       } catch {
+        // Only a failed email request is recorded as a delivery failure.
         try {
           const recorded = await failDelivery(
             event.event_key,
@@ -373,9 +375,45 @@ async function processEvent(
           return "unrecorded" as const;
         }
       }
+
+      // Step 2: Brevo accepted the email.
+      // Record completion separately to avoid incorrectly marking
+      // an already-accepted email as failed.
+      try {
+        const completed = await completeDelivery(
+          event.event_key,
+          delivery,
+        );
+
+        return completed
+          ? "sent" as const
+          : "unrecorded" as const;
+      } catch {
+        // Leave the delivery in its current sending state.
+        // Its lease will expire and permit a later retry.
+        return "unrecorded" as const;
+      }
     }),
   );
 
+  return {
+    sent: results.filter(
+      (item) => item === "sent",
+    ).length,
+
+    failed: results.filter(
+      (item) => item === "failed" || item === "invalid",
+    ).length,
+
+    stale: results.filter(
+      (item) => item === "stale",
+    ).length,
+
+    unrecorded: results.filter(
+      (item) => item === "unrecorded",
+    ).length,
+  };
+}
   return {
     sent: results.filter((item) => item === "sent").length,
     failed: results.filter(
