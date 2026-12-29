@@ -302,27 +302,77 @@ Expected:
 
 - [ ] Confirm that missing configuration causes safe failure.
 
-7.2 Replay protection limitation
 
-The current HMAC implementation does not provide durable nonce-based replay prevention.
+  
+7.2 Durable nonce and replay protection
 
-- [ ] Replay a previously valid signed request within its timestamp validity window.
+Status: Implemented on the review branch. Runtime verification pending.
+
+The scheduler generates a fresh UUID request ID for every invocation. The Edge Function verifies the HMAC-SHA256 signature and timestamp, then atomically consumes the request ID through the restricted database RPC before retrieving or processing retry events.
+
+- [ ] Send a correctly signed request with a fresh UUID request ID.
 
 Expected:
+- Authentication succeeds.
+- The nonce is stored.
+- Eligible retry events can be processed.
 
-- Authentication may succeed.
+- [ ] Replay the exact same signed request and request ID.
 
-- Already-sent deliveries are not sent again.
+Expected:
+- HTTP 409.
+- No additional event retrieval or delivery processing occurs.
 
-- Concurrent delivery claims remain protected.
+- [ ] Send two concurrent requests using the same valid request ID.
 
-- Delivery attempt ownership is respected.
+Expected:
+- Only one request successfully consumes the nonce.
+- The other request receives HTTP 409.
+- The database primary key prevents duplicate nonce consumption.
 
-- [ ] Confirm that the 300-second timestamp validity window is enforced.
+- [ ] Send a request with an invalid UUID format.
 
-- [ ] Confirm that the replay limitation remains documented.
+Expected:
+- HTTP 401.
+- No nonce is consumed.
+- No delivery is claimed.
 
-- [ ] Confirm that no claim of complete request-level replay prevention is made.
+- [ ] Modify the HTTP method, endpoint path, timestamp, request ID or signature without regenerating the correct signature.
+
+Expected:
+- HTTP 401.
+- No nonce is consumed.
+- No delivery is claimed.
+
+- [ ] Send a request with a timestamp outside the permitted 300-second window.
+
+Expected:
+- HTTP 401.
+- No nonce is consumed.
+
+- [ ] Simulate the nonce RPC returning false.
+
+Expected:
+- HTTP 409.
+- No retry events are retrieved.
+
+- [ ] Simulate a nonce RPC error or timeout.
+
+Expected:
+- HTTP 503.
+- The worker fails closed.
+- No retry events are retrieved or processed.
+
+- [ ] Verify that nonce records older than one day are cleaned up.
+- [ ] Verify that recent nonce records are retained.
+- [ ] Verify that only service_role can execute the nonce RPC.
+- [ ] Verify that ordinary roles cannot directly access the nonce table.
+- [ ] Verify that the scheduler generates a new UUID on every invocation.
+- [ ] Verify that the scheduler and Edge Function use exactly the same canonical HMAC payload.
+- [ ] Test the 4 KB request-body limit with and without Content-Length.
+
+Testing status: Pending. Implementation has been prepared and statically reviewed. No runtime test has been certified as passing.
+
 
 7.3 Scheduler security
 
@@ -557,7 +607,7 @@ These are staging preparation checks only. No production secret creation or rota
 The following controls must remain explicitly identified until their implementation and testing are verified.
 
 Security concern| Current status
-Durable HMAC nonce/replay prevention| Not implemented
+Durable HMAC nonce/replay prevention| Implemented on review branch; runtime testing pending
 Trusted source-IP rate limiting| Not implemented
 Exactly-once external email delivery| Not guaranteed
 Retry-worker fairness| Correction prepared; testing pending
