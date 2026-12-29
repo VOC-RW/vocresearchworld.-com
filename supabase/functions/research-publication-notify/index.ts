@@ -31,6 +31,15 @@ type Delivery = {
   attempt: number;
 };
 
+type DeliveryResult = {
+  sent: number;
+  failed: number;
+  unrecorded: number;
+  stale: number;
+  batches: number;
+  limitReached: boolean;
+};
+
 function response(
   message: string,
   status = 200,
@@ -113,7 +122,12 @@ async function readBoundedBody(
       totalBytes += value.byteLength;
 
       if (totalBytes > maximumBytes) {
-        await reader.cancel("Payload too large.");
+        try {
+          await reader.cancel("Payload too large.");
+        } catch {
+          // The payload limit remains enforced.
+        }
+
         throw new Error("PAYLOAD_TOO_LARGE");
       }
 
@@ -162,7 +176,6 @@ async function callRpc<T>(
   });
 
   if (!result.ok) {
-    // Do not expose provider responses, subscriber data or secrets.
     throw new Error(`Database RPC failed (${result.status}).`);
   }
 
@@ -223,9 +236,11 @@ async function getConfirmedSubscriberIds(): Promise<string[]> {
       if (
         item &&
         typeof item === "object" &&
-        typeof item.id === "string"
+        typeof (item as Record<string, unknown>).id === "string"
       ) {
-        subscribers.push(item.id);
+        subscribers.push(
+          (item as Record<string, string>).id,
+        );
       }
     }
 
@@ -357,7 +372,6 @@ async function sendEmail(
   );
 
   if (!result.ok) {
-    // Do not log the recipient or raw Brevo response.
     throw new Error(
       `Brevo delivery failed (${result.status}).`,
     );
@@ -396,8 +410,6 @@ async function prepareEvent(
     );
   }
 
-  // false means this event already exists.
-  // We still process its outstanding deliveries.
   return result;
 }
 
@@ -469,20 +481,12 @@ async function failDelivery(
 // 12. PROCESS CLAIMED DELIVERIES
 // ============================================================
 
-
 async function processDeliveries(
   eventKey: string,
   title: string,
   summary: string,
   link: string,
-): Promise<{
-  sent: number;
-  failed: number;
-  unrecorded: number;
-  stale: number;
-  batches: number;
-  limitReached: boolean;
-}> {
+): Promise<DeliveryResult> {
   const startedAt = Date.now();
 
   let sent = 0;
@@ -510,6 +514,7 @@ async function processDeliveries(
     const results = await Promise.all(
       deliveries.map(async (delivery) => {
         if (
+          !delivery ||
           typeof delivery.subscriber_id !== "string" ||
           typeof delivery.email !== "string" ||
           !Number.isInteger(delivery.attempt) ||
@@ -527,7 +532,6 @@ async function processDeliveries(
             link,
           );
         } catch {
-          // Only an email-send failure is recorded as failed.
           try {
             const recorded = await failDelivery(
               eventKey,
@@ -543,10 +547,9 @@ async function processDeliveries(
           }
         }
 
-        // Phase 2: Record successful email delivery.
-        // A completion-recording error must never be treated
-        // as an email-send failure because Brevo may already
-        // have accepted the message.
+        // Phase 2: Record successful delivery.
+        // Never mark a potentially accepted email as failed
+        // merely because completion recording failed.
         try {
           const completed = await completeDelivery(
             eventKey,
@@ -608,7 +611,6 @@ async function processDeliveries(
   };
 }
 
-
 // ============================================================
 // 13. MAIN WEBHOOK HANDLER
 // ============================================================
@@ -618,15 +620,17 @@ Deno.serve(async (req: Request) => {
     return response("Method not allowed.", 405);
   }
 
-  // Fail closed when configuration is incomplete.
+  // Enforce the same secret length contract as the database.
   if (
-    !HOOK_SECRET ||
+    HOOK_SECRET.length < 32 ||
+    HOOK_SECRET.length > 512 ||
+    HOOK_SECRET.trim() !== HOOK_SECRET ||
     !SERVICE_KEY ||
     !SUPABASE_URL ||
     !BREVO_API_KEY
   ) {
     console.error(
-      "Publication notification configuration is incomplete.",
+      "Publication notification configuration is incomplete or invalid.",
     );
 
     return response(
@@ -734,7 +738,7 @@ Deno.serve(async (req: Request) => {
       );
     }
 
-    // Validate the source identity and update timestamp.
+    // Validate source identity and update timestamp.
     const recordId =
       typeof record.id === "string"
         ? record.id
@@ -797,9 +801,8 @@ Deno.serve(async (req: Request) => {
     const subscriberIds =
       await getConfirmedSubscriberIds();
 
-    // Create the event once. On a replay, the database
-    // returns false, but outstanding deliveries are still
-    // processed below.
+    // Create the event once. On a replay, outstanding
+    // deliveries are still processed.
     const eventCreated = await prepareEvent(
       eventKey,
       table,
@@ -818,23 +821,34 @@ Deno.serve(async (req: Request) => {
       link,
     );
 
+    const retryRequired =
+      result.limitReached ||
+      result.failed > 0 ||
+      result.unrecorded > 0 ||
+      result.stale > 0;
+
     console.log(JSON.stringify({
       event: "publication_notification_processed",
       table,
       event_created: eventCreated,
       sent: result.sent,
       failed: result.failed,
+      unrecorded: result.unrecorded,
+      stale: result.stale,
       batches: result.batches,
       processing_limit_reached: result.limitReached,
+      retry_required: retryRequired,
     }));
 
-    if (result.limitReached || result.failed > 0) {
+    if (retryRequired) {
       return response(
         "Notification processing stopped with deliveries potentially remaining.",
         202,
         {
           sent: result.sent,
           failed: result.failed,
+          unrecorded: result.unrecorded,
+          stale: result.stale,
           retry_required: true,
         },
       );
@@ -846,6 +860,8 @@ Deno.serve(async (req: Request) => {
       {
         sent: result.sent,
         failed: result.failed,
+        unrecorded: result.unrecorded,
+        stale: result.stale,
         retry_required: false,
       },
     );
