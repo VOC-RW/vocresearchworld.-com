@@ -469,6 +469,7 @@ async function failDelivery(
 // 12. PROCESS CLAIMED DELIVERIES
 // ============================================================
 
+
 async function processDeliveries(
   eventKey: string,
   title: string,
@@ -477,6 +478,8 @@ async function processDeliveries(
 ): Promise<{
   sent: number;
   failed: number;
+  unrecorded: number;
+  stale: number;
   batches: number;
   limitReached: boolean;
 }> {
@@ -484,17 +487,19 @@ async function processDeliveries(
 
   let sent = 0;
   let failed = 0;
+  let unrecorded = 0;
+  let stale = 0;
   let batches = 0;
 
-  while (
-    Date.now() - startedAt < MAX_RUNTIME_MS
-  ) {
+  while (Date.now() - startedAt < MAX_RUNTIME_MS) {
     const deliveries = await claimDeliveries(eventKey);
 
     if (deliveries.length === 0) {
       return {
         sent,
         failed,
+        unrecorded,
+        stale,
         batches,
         limitReached: false,
       };
@@ -502,82 +507,91 @@ async function processDeliveries(
 
     batches++;
 
-    // Process only a small claimed batch concurrently.
     const results = await Promise.all(
       deliveries.map(async (delivery) => {
-        try {
-          if (
-            typeof delivery.subscriber_id !== "string" ||
-            typeof delivery.email !== "string" ||
-            !Number.isInteger(delivery.attempt) ||
-            delivery.attempt < 1
-          ) {
-            throw new Error("Invalid claimed delivery.");
-          }
+        if (
+          typeof delivery.subscriber_id !== "string" ||
+          typeof delivery.email !== "string" ||
+          !Number.isInteger(delivery.attempt) ||
+          delivery.attempt < 1
+        ) {
+          return "invalid" as const;
+        }
 
+        // Phase 1: Send the email.
+        try {
           await sendEmail(
             delivery.email,
             title,
             summary,
             link,
           );
+        } catch {
+          // Only an email-send failure is recorded as failed.
+          try {
+            const recorded = await failDelivery(
+              eventKey,
+              delivery,
+              "Email delivery failed.",
+            );
 
+            return recorded
+              ? "failed" as const
+              : "stale" as const;
+          } catch {
+            return "unrecorded" as const;
+          }
+        }
+
+        // Phase 2: Record successful email delivery.
+        // A completion-recording error must never be treated
+        // as an email-send failure because Brevo may already
+        // have accepted the message.
+        try {
           const completed = await completeDelivery(
             eventKey,
             delivery,
           );
 
-          if (!completed) {
-            // A newer worker may own this delivery now.
-            return "stale" as const;
-          }
-
-          return "sent" as const;
-
+          return completed
+            ? "sent" as const
+            : "stale" as const;
         } catch {
-          // Use a generic error. Do not store recipient data,
-          // API responses or secrets in the delivery record.
-
-          try {
-            const recorded = await failDelivery(
-              eventKey,
-              delivery,
-              "Email delivery or completion failed.",
-            );
-
-            if (!recorded) {
-              return "stale" as const;
-            }
-
-          } catch {
-            // If failure recording also fails, the lease will
-            // eventually expire and permit recovery.
-            return "unrecorded" as const;
-          }
-
-          return "failed" as const;
+          return "unrecorded" as const;
         }
       }),
     );
 
-    const batchHadFailure = results.some(
+    const batchNeedsRetry = results.some(
       (item) =>
         item === "failed" ||
         item === "unrecorded" ||
-        item === "stale",
+        item === "stale" ||
+        item === "invalid",
     );
 
     for (const item of results) {
       if (item === "sent") sent++;
-      if (item === "failed" || item === "unrecorded") failed++;
+
+      if (item === "failed" || item === "invalid") {
+        failed++;
+      }
+
+      if (item === "unrecorded") {
+        unrecorded++;
+      }
+
+      if (item === "stale") {
+        stale++;
+      }
     }
 
-    // Do not immediately retry a failed recipient in the
-    // same invocation. Leave it available for a later retry.
-    if (batchHadFailure) {
+    if (batchNeedsRetry) {
       return {
         sent,
         failed,
+        unrecorded,
+        stale,
         batches,
         limitReached: true,
       };
@@ -587,10 +601,13 @@ async function processDeliveries(
   return {
     sent,
     failed,
+    unrecorded,
+    stale,
     batches,
     limitReached: true,
   };
 }
+
 
 // ============================================================
 // 13. MAIN WEBHOOK HANDLER
